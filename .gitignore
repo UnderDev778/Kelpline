@@ -1,0 +1,11 @@
+/target
+/dist
+# Early drafts; the pictures that the pages use are in design/shots.
+/design/*.png
+# Too large for what they show.
+/design/shots/all-themes.png
+/design/shots/new-themes.png
+*.log
+.env
+# What was decided and looked up along the way.
+/notes

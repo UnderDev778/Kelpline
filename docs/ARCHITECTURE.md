@@ -1,0 +1,134 @@
+# Architecture
+
+One Cargo workspace.
+
+| Crate | Owns | Must not depend on |
+|---|---|---|
+| `kelpline` (`src/`) | The window, settings, state | - |
+| `kelp-spotify` | Sign-in, Web API client, artwork, Soloist client, the open catalogue and library, the order of songs | GPUI |
+| `kelp-sound` | Sound outputs, and the equaliser and extra volume through Equalizer APO | GPUI, Spotify |
+| `kelp-loud` | The part that Equalizer APO loads to make music louder without distorting; `kelp-sound` builds it and carries it | Everything |
+| `kelp-files` | Finding music files, their tags and covers, and playing them | GPUI |
+| `kelp-embed` | Spotify's small web player and its website, in web views inside the window | GPUI |
+| `kelp-windows` | Following Spotify's own app through Windows' media controls, its volume, shortcuts | GPUI |
+| `tools/make-icon` | Draws the icon from the logo; not part of the app | - |
+
+Who plays is one of four: Soloist (`kelp-spotify`), Spotify's small web player
+(`kelp-embed`), Spotify's own app (`kelp-windows/official.rs`) or the player for files
+(`kelp-files`). All take the same commands and send the same events, so the window doesn't
+care which it is. The first three share one line (`Link`). Files have their own, and only
+one of the two lines is on.
+
+An open player without Spotify would be an app of its own that leaves
+`kelp-spotify` out.
+
+## The window
+
+| File | Draws |
+|---|---|
+| `shell/stage.rs` | The root: lights, the strip, the moving marks, shortcuts |
+| `shell/view.rs` | The layout, the library, the card, and shared parts such as buttons |
+| `shell/bar.rs` | The player |
+| `shell/browse.rs` | Song rows, columns, tips, moving between pages |
+| `shell/search.rs`, `collection.rs`, `artist.rs`, `home.rs`, `bring.rs` | Pages |
+| `shell/options.rs`, `looks.rs`, `widgets.rs` | Settings |
+| `shell/welcome.rs` | The welcome, where music comes from, the guided setup of Spotify |
+| `shell/auto.rs` | Kelpline setting itself up |
+| `shell/files.rs` | Music files beside Spotify |
+| `shell/small.rs` | Listening without a key: the small player's place, signing in, the library on this PC |
+| `shell/scroll.rs` | The handle beside long lists |
+| `shell/terms.rs` | The terms and privacy notes from `docs/` |
+| `shell/queue.rs` | Adding to the queue, and its page |
+| `shell/tuner.rs` | The equaliser over the page |
+| `shell/menu.rs`, `mini.rs` | The menus for songs and lists, the mini player |
+| `shell/playback.rs` | What the controls do |
+
+- `Stage` is drawn on every frame. The library, page, card and player are `Pane`s:
+  views that GPUI uses again until something in them changes, so scrolling a list
+  costs nothing in the others.
+- GPUI reuses nothing inside a view that it draws again, so panes can't be inside
+  one another or inside another reused view.
+- It also forgets window buttons and drag areas inside a reused view, so those
+  stay in `Stage`.
+- `shell/glide.rs` catches wheel steps before any list sees them and sends them on
+  as small moves, one for each refresh.
+- `shape.rs` holds the parts of the look that every length depends on, and
+  `theme.rs` the colours. Drawing code takes both from there and has no colours of
+  its own.
+- Tips look at the text only once the pointer rests on it.
+
+## Requests
+
+- Everything that waits runs in the background and answers on the main thread.
+  Answers for a page or search that is gone are ignored.
+- A 429 without `Retry-After` room is reported. Looking up a pasted list waits for
+  it, up to a minute.
+- Playback state comes only from the player's events. Progress is extrapolated
+  between events for display and is never treated as proof of playback.
+
+## Playback
+
+Kelpline keeps Soloist in `%LOCALAPPDATA%\Kelpline\player`. One press downloads it
+from Spotify's own address, a copy the user already has is taken in, and an expired
+one is replaced by itself, once per run. It is never part of Kelpline's own files,
+because Spotify doesn't let others pass it on. It is bound to 127.0.0.1 and stops
+when Kelpline closes. Its socket has no authentication, so any local process can control it.
+This is a known limitation.
+
+Soloist can only start a list from its beginning. To start at a chosen song, the
+app asks the Web API to play the list on Soloist's device from that song. A list
+that was sorted or searched is sent as up to 100 songs. If the request
+fails it is tried again: up to 8 times after a restart, when Spotify hasn't noticed
+the device yet, and twice after a click. After that Soloist plays the one song, and
+up to 30 that follow it are put in its queue. Why it failed goes to
+`%LOCALAPPDATA%\Kelpline\problems.log`, without names, keys or addresses.
+
+Soloist's queue takes one song at a time, at the end. It can't be reordered and
+nothing can be taken out, so Kelpline doesn't offer that.
+
+## Without a key
+
+`source.rs` has two answers to every question the pages ask: a connected account
+(`api.rs`), or the open catalogue (`open.rs`). No page knows which it is, so both look and
+work the same.
+
+- Songs, albums and artists come from Apple's open search, which needs no key and allows
+  about 20 requests a minute. Answers are kept for 15 minutes.
+- ListenBrainz tells which song on Spotify each one is, for a whole list at once. Spotify
+  names every artist and often repeats guests in the title, so each song is asked for in a
+  few ways of writing it. What isn't there is left out of searches and marked in albums.
+- Addresses that aren't Spotify's begin with `open:`.
+- `shelf.rs` keeps liked songs, playlists and what was heard in `library.json`.
+
+## Spotify's small player
+
+- It is Spotify's player for websites, through its documented iFrame API, on a page of
+  Kelpline's own (`kelp-embed/player.html`). Nothing in it is changed or covered.
+- The web views live on a thread of their own, in plain child windows. They lie above
+  everything that GPUI draws, so Kelpline hides the player while a menu or the equaliser is
+  open, and while the card slides.
+- No browser runs until the first song. The page for signing in is closed as soon as
+  Spotify leads away from it.
+- `line_up.rs` decides what comes next, here and for music files. A playlist or album of
+  Spotify's from a link goes into the player as a whole.
+- Kelpline presses play through that API. If that gives a preview, it puts the song back
+  and asks the listener to press it, and tries once more after that has worked.
+- No script is put into Spotify's pages, and their cookies aren't read.
+- The volume is the one of Windows' mixer. Windows keeps it for the web views of all
+  programs, so the old value is put back at the end.
+
+## Data
+
+- Tokens: Windows Credential Manager.
+- Settings: `%LOCALAPPDATA%\Kelpline\settings.json`, written to a new file and then
+  renamed. A damaged one is set aside. No tokens or keys in it.
+- The library of people without a key: `%LOCALAPPDATA%\Kelpline\library.json`.
+- What the web views keep, such as Spotify's cookies: `%LOCALAPPDATA%\Kelpline\browser`.
+- Covers: in memory only, at most 20 MB opened. Lists use Spotify's 64 px ones and
+  everything else 300 px, and larger pictures are shrunk when they are opened. One
+  that is dropped is taken off the graphics card too.
+
+## Not built
+
+Extensions. If they come, code runs in a sandbox with explicit permissions, and
+never receives tokens, file access or process access.

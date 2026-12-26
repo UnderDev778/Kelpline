@@ -1,0 +1,563 @@
+# Uses the settings, the menu for songs, the shortcuts and the extra volume in a
+# real window with stand-ins for Spotify and Soloist. Never touches the clipboard,
+# a browser or the real Equalizer APO. Needs a debug build with screen-check.
+param(
+    [Parameter(Mandatory)] [string] $Exe,
+    [Parameter(Mandatory)] [string] $StandIns,
+    [Parameter(Mandatory)] [string] $WorkDir,
+    [Parameter(Mandatory)] [string] $OutDir,
+    # Which parts to run: 1 look, sound and menu; 2 restarting the player; 3 starting
+    # up; 4 setting up the player's key; 5 linking the player; 6 setting the
+    # player up with one press, and renewing it; 7 the profile; 8 playing through
+    # Spotify's own app, for which a stand-in is built from kelp-windows; 9 the Start menu;
+    # 10 the welcome and music files; 11 Kelpline setting itself up.
+    [int[]] $Parts = @(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
+)
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\common.ps1"
+# Where the button for the Start menu is.
+$install = 860, 661
+# Where the first page has the terms and the way without Premium.
+$own = 880, 495; $through = 885, 600; $terms = 895, 812
+# Where things are in the welcome.
+$next = 1090, 745; $dark = 182, 230; $light = 318, 205; $compact = 258, 238; $folder = 890, 232
+$press = 230, 468; $listen = 215, 505
+$boost = "$WorkDir\apo"
+$ours = "$boost\kelpline.txt"
+function Test-Saved([scriptblock] $holds) { Wait-Until { try { & $holds (Read-Settings) } catch { $false } } 4000 }
+# How many pixels differ between two pictures of the page.
+function Compare-Lit([string] $one, [string] $two, [int] $bottom = 680) {
+    $a = [Drawing.Bitmap]::FromFile("$OutDir\$one.png"); $b = [Drawing.Bitmap]::FromFile("$OutDir\$two.png")
+    try {
+        $n = 0
+        for ($x = 290; $x -lt 960; $x += 3) { for ($y = 90; $y -lt $bottom; $y += 3) { if ([Math]::Abs($a.GetPixel($x, $y).G - $b.GetPixel($x, $y).G) -gt 40) { $n++ } } }
+        $n
+    } finally { $a.Dispose(); $b.Dispose() }
+}
+# Opens the menu of the first song and presses the entry this far below its top.
+function Push-Menu([int] $down) {
+    [KelpWindow]::RightClick($h, 450, 315); Start-Sleep -Milliseconds 600
+    Push-Click 560 (315 + $down) 500
+}
+# In the middle of what the small player's pages have to press.
+$leave = 862, 350; $signIn = 362, 199; $artist = 1022, 390; $album = 1040, 410; $box = 340, 38; $song = 560, 330; $end = 1185, 712; $player = 560; $tuner = 1001, 752; $card = 1077, 752
+$boosted = @{ Size = '1280x1000'; Settings = @{ sound = @{ most = 200 } }; Environment = @{ KELPLINE_CHECK_BOOST = $boost } }
+
+if ($Parts -contains 1) {
+    try {
+        New-Item -ItemType Directory -Force $boost | Out-Null
+        [IO.File]::WriteAllText("$boost\config.txt", "Preamp: -2 dB`r`n")
+        Remove-Item "$boost\kelpline*", "$boost\config.before*" -ErrorAction SilentlyContinue
+        Start-Checked @boosted
+        Test-That 'who is signed in is asked for' (Test-Asked 'GET /v1/me ')
+        Test-That 'the home page asks for history and favourites' ((Test-Asked 'recently-played') -and (Test-Asked 'me/top/tracks') -and (Test-Asked 'me/top/artists'))
+
+        # Look: what is folded away, then a whole theme.
+        [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 900
+        Push-Wheel -60 600 500
+        # How far down the next part's arrow is while one unfolds above it.
+        $steps = @([KelpWindow]::Slides($h, 400, 380, 294, 415, 16, 330, 450) | Select-Object -Unique)
+        Test-That "a part unfolds step by step ($($steps -join ' '))" ($steps.Count -ge 5)
+        Start-Sleep -Milliseconds 300; Push-Click 400 380 600
+        Push-Click 400 620 400
+        [KelpWindow]::Drag($h, 859, 877, 759, 877)
+        Test-That 'Ctrl+comma opens settings, and dragging a slider changes it' (Test-Saved { param($s) $s.look.glow -eq 50 })
+        [KelpWindow]::Key($h, 0x25)
+        Test-That 'arrow keys move the slider' (Test-Saved { param($s) $s.look.glow -eq 45 })
+        Push-Wheel -60 600 500
+        Save-Shot 'changed'
+        Push-Click 400 563 500
+        Test-That 'one part can be put back' (Test-Saved { param($s) $s.look.glow -eq 100 })
+        Push-Click 400 356 500
+        Push-Click 611 832 500; Save-Shot 'saved-look'
+        Test-That 'a look can be saved' (Test-Saved { param($s) @($s.saved_looks).Count -eq 1 -and $s.saved_looks[0].name -eq 'My look 1' })
+        Push-Wheel 60 600 500
+        Save-Shot 'themes'
+        Push-Click 840 760 900; Save-Shot 'poster'
+        Test-That 'a theme changes more than colours' (Test-Saved { param($s) $s.look.skin -eq 'poster' -and $s.look.shadow -eq 'hard' -and $s.look.surface -eq 'solid' -and $s.look.rows -eq 'roomy' })
+        Stop-Checked
+
+        # Size, on its own because it moves everything.
+        Start-Checked @boosted
+        [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 700
+        Push-Wheel -60 600 500
+        [KelpWindow]::Drag($h, 726, 200, 792, 200)
+        Test-That 'the size waits until the slider is let go' (Test-Saved { param($s) $s.look.size -eq 120 })
+        Start-Sleep -Milliseconds 500; Save-Shot 'larger'
+        Stop-Checked
+
+        # The library and the card fold from the window itself.
+        Start-Checked @boosted
+        Push-Click 1085 955 500
+        Test-That 'the now playing card hides' (Test-Saved { param($s) $s.look.card -eq 'hidden' })
+        # Where the page's heading begins while the library folds up beside it.
+        $steps = @([KelpWindow]::Slides($h, 49, 38, 90, 106, 260, 22, 450, $true) | Select-Object -Unique)
+        Test-That "the library folds step by step ($($steps -join ' '))" ($steps.Count -ge 4)
+        Start-Sleep -Milliseconds 300; Save-Shot 'folded'
+        Test-That 'the library shows only covers' (Test-Saved { param($s) $s.look.rail -eq 'covers' })
+        Stop-Checked
+
+        # Sound
+        Start-Checked @boosted
+        Test-That 'nothing is boosted at first' (-not (Test-Path $ours) -or (Read-Log $ours) -notmatch 'Preamp|VSTPlugin')
+        Push-Click 1216 955 500
+        Test-That 'the volume goes past 100%' ((Test-Told '"set_volume".*"volume":100') -and (Wait-Until { (Read-Log $ours) -match 'VSTPlugin: Library .*kelpline-loud-\w+\.dll. Gain 0\.146' }))
+        [KelpWindow]::Wheel($h, 1200, 955, -1); Start-Sleep -Milliseconds 400
+        Test-That 'the wheel changes the volume over its line' (Test-Saved { param($s) $s.sound.boost -eq 145 })
+        [KelpWindow]::Key($h, 0x20)
+        Test-That 'pausing takes the boost away from other programs' (Wait-Until { (Read-Log $ours) -notmatch 'Preamp|VSTPlugin' })
+        [KelpWindow]::Key($h, 0x20)
+        Test-That 'playing brings it back' (Wait-Until { (Read-Log $ours) -match 'VSTPlugin: .* Gain 0\.13' })
+        [KelpWindow]::Key($h, 0x45, $true); Start-Sleep -Milliseconds 700
+        Push-Click 798 425 500; Save-Shot 'equaliser'
+        Test-That 'a ready-made sound is put in place, with room for its raised bass' (Wait-Until { (Read-Log $ours) -match '(?s)Preamp: -1\.1 dB.*GraphicEQ: 31 6; 62 5; 125 2; 250 -1' })
+        [KelpWindow]::Drag($h, 1106, 612, 1106, 570)
+        Test-That 'a band can be changed by hand' (Test-Saved { param($s) $s.sound.bands[7] -gt 0 })
+        [KelpWindow]::Key($h, 0x1B); Start-Sleep -Milliseconds 400; Save-Shot 'equaliser-closed'
+        [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 500
+        Push-Click 396 172 900; Save-Shot 'sound'
+        $main = Read-Log "$boost\config.txt"
+        Test-That "the user's own equaliser setup is kept" ($main -match 'Preamp: -2 dB' -and ([regex]::Matches($main, 'Include: kelpline')).Count -eq 1)
+
+        # The menu for a song
+        Push-Click 140 295 1200
+        Push-Menu 23
+        Test-That 'a song is added to the queue' (Test-Told '"add_to_queue".*spotify:track:made1"')
+        Push-Menu 57
+        Test-That 'a song is liked' (Test-Asked 'PUT /v1/me/library\?uris=spotify%3Atrack%3Amade1 ')
+        Push-Menu 91; Save-Shot 'menu-playlists'; Push-Click 560 383 500
+        Test-That 'a song is added to a playlist' (Test-Asked 'POST /v1/playlists/made1/items \{"uris":\["spotify:track:made1"\]\}')
+        Push-Menu 272; Save-Shot 'menu-elsewhere'
+        [KelpWindow]::Key($h, 0x1B); Start-Sleep -Milliseconds 300
+        Push-Menu 385
+        Test-That 'a song is blocked' (Test-Saved { param($s) $s.habits.blocked[0].uri -eq 'spotify:track:made1' })
+        $before = (Read-Log "$data\commands.log").Length
+        [KelpWindow]::RightClick($h, 450, 371); Start-Sleep -Milliseconds 400
+        [KelpWindow]::Key($h, 0x1B); Start-Sleep -Milliseconds 400; Save-Shot 'menu-closed'
+
+        # Typing isn't mistaken for shortcuts.
+        [KelpWindow]::Key($h, 0x46, $true); Start-Sleep -Milliseconds 200
+        foreach ($k in 0x41, 0x20, 0x42) { [KelpWindow]::Key($h, $k) }
+        Test-That 'a space in the search box is only a space' ((Test-Asked '/search\?q=a\+b&') -and (Read-Log "$data\commands.log").Substring($before) -notmatch 'pause')
+
+        # Sleep timer and mini player
+        [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 500
+        Push-Click 484 172 700
+        Push-Click 757 340 400
+        [KelpWindow]::Key($h, 0x27, $true)
+        Test-That 'the sleep timer stops the music after the song' (Test-Told '(?s)"skip_next".*"pause"')
+        $windows = [KelpWindow]::Count($app.Id)
+        [KelpWindow]::Key($h, 0x4D, $true, $true); Start-Sleep -Milliseconds 1200
+        Test-That 'the mini player opens' ([KelpWindow]::Count($app.Id) -eq $windows + 1)
+        [KelpWindow]::Key($h, 0x4D, $true, $true); Start-Sleep -Milliseconds 900
+        Test-That 'and closes again' ([KelpWindow]::Count($app.Id) -eq $windows)
+        [KelpWindow]::Key($h, 0x4D, $true, $true); Start-Sleep -Milliseconds 1200
+        $app.Refresh(); '      private MB: {0:n0}' -f ($app.PrivateMemorySize64 / 1MB)
+        [KelpWindow]::Close($h)
+        Test-That 'closing the main window ends the program, mini player and all' (Test-Ended 5000)
+        Test-That 'and leaves nothing boosted' ((Read-Log $ours) -notmatch 'Preamp|GraphicEQ|VSTPlugin')
+    } finally { Stop-Checked }
+}
+
+if ($Parts -contains 2) {
+    try {
+        Start-Checked -Size '1280x1000' -OwnPlayer
+        Test-That 'Soloist starts with the usual loudness' (Wait-Until { (Read-Log "$data\started.log") -match '--volume-normalization normal' })
+        [KelpWindow]::Key($h, 0x28, $true)
+        Test-That 'the volume is kept' (Test-Saved { param($s) $s.sound.volume -eq 35 })
+        [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 500
+        Push-Click 396 172 700
+        Push-Click 864 307 500
+        Test-That 'another loudness restarts it' (Wait-Until { (Read-Log "$data\started.log") -match '(?s)normal.*--volume-normalization loud' })
+        Test-That 'with the volume it had' (Wait-Until { (Read-Log "$data\started.log") -match 'normalization loud --initial-volume 35' })
+        Test-That 'and the song goes on where it was' (Test-Asked 'PUT .*"context_uri":"spotify:playlist:made1","offset":\{"uri":"spotify:track:standin0"\},"position_ms":7\d{4}')
+        Start-Sleep -Milliseconds 800; Save-Shot 'loud'
+        $players = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)" | Where-Object ExecutablePath -like "$StandIns*")
+        Test-That 'only one player is running' ($players.Count -eq 1)
+        [KelpWindow]::Close($h)
+        Test-That 'closing still ends everything' ((Test-Ended 5000) -and (Wait-Until { -not (Get-Process -Id $players[0].ProcessId -ErrorAction SilentlyContinue) } 2000))
+    } finally { Stop-Checked }
+}
+
+if ($Parts -contains 3) {
+    try {
+        $last = @{ context = 'spotify:playlist:made2'; track = 'spotify:track:made7'; name = 'Where I Stopped'; position_ms = 61000 }
+        $spot = @{ x = 90; y = 70; width = 1100; height = 700; maximised = $false }
+        Start-Checked -Size '' -OwnPlayer -Settings @{ last = $last; window = $spot; habits = @{ on_close = 'minimise' } } -Environment @{ STAND_IN_IDLE = '1' }
+        $at = [KelpWindow]::Where($h)
+        Test-That "the window is where it was ($($at -join ', '))" ([Math]::Abs($at[0] - 90) -le 8 -and [Math]::Abs($at[2] - 1100) -le 16 -and [Math]::Abs($at[3] - 700) -le 16)
+        Save-Shot 'go-on'
+        [KelpWindow]::Key($h, 0x20)
+        Test-That 'Space goes on with the last song' (Test-Asked 'PUT .*"context_uri":"spotify:playlist:made2","offset":\{"uri":"spotify:track:made7"\},"position_ms":61000')
+        [KelpWindow]::Close($h); Start-Sleep -Milliseconds 800
+        Test-That 'closing can keep the music on' (-not $app.HasExited)
+        [KelpWindow]::Key($h, 0x51, $true)
+        Test-That 'Ctrl+Q still quits' (Test-Ended 5000)
+    } finally { Stop-Checked }
+}
+
+if ($Parts -contains 4) {
+    try {
+        # A made-up key in a file, so the real clipboard is left alone.
+        $copied = "$WorkDir\copied.txt"
+        New-Item -ItemType Directory -Force "$WorkDir\soloist\data" | Out-Null
+        Remove-Item "$WorkDir\soloist\data\key.length" -ErrorAction SilentlyContinue
+        [IO.File]::WriteAllText($copied, '0123456789abcdef0123456789abcdef')
+        Start-Checked -Size '1280x800' -OwnPlayer -Environment @{ STAND_IN_NEEDS_KEY = '1'; KELPLINE_CHECK_PASTE = $copied }
+        Save-Shot 'no-key'
+        Push-Click 1060 755 900; Save-Shot 'client-id'
+        Test-That 'an app id is not taken for a key' (-not (Test-Path "$data\key.length"))
+        [IO.File]::WriteAllText($copied, "made-up_key.0123456789`r`n")
+        Push-Click 1060 755 100
+        Test-That 'the whole key reaches Soloist' (Wait-Until { (Read-Log "$data\key.length") -eq '22' })
+        Test-That 'and the player starts by itself' (Test-Told '"get_queue"')
+        Start-Sleep -Milliseconds 1200; Save-Shot 'key-taken'
+        $kept = (Get-ChildItem "$WorkDir\Kelpline" -File | ForEach-Object { Read-Log $_.FullName }) -join ''
+        $told = (Read-Log "$data\started.log") + (Read-Log "$data\commands.log")
+        Test-That 'the key is in no settings and no command line' (($kept + $told) -notmatch 'made-up_key')
+        [KelpWindow]::Close($h)
+        [void](Test-Ended 5000)
+    } finally { Stop-Checked }
+}
+if ($Parts -contains 5) {
+    try {
+        # An empty address makes the stand-in wait for a file, as Soloist waits for
+        # the user to pick it in Spotify's app.
+        New-Item -ItemType Directory -Force "$WorkDir\soloist\data" | Out-Null
+        Remove-Item "$WorkDir\soloist\data\link", "$WorkDir\soloist\data\expired" -ErrorAction SilentlyContinue
+        Start-Checked -Size '1280x800' -OwnPlayer -Environment @{ STAND_IN_LINKED = '' }
+        Test-That 'an unlinked player is started' (Test-Told '"get_queue"')
+        Start-Sleep -Milliseconds 600; Save-Shot 'one-step'
+        Test-That 'nothing says it is linked yet' (-not (Read-Settings).linked)
+        [IO.File]::WriteAllText("$data\link", '')
+        Test-That 'being linked is noticed and kept' (Test-Saved { param($s) $s.linked })
+        Start-Sleep -Milliseconds 900; Save-Shot 'linked'
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+        Stop-Checked
+
+        # From then on it signs in by itself, so it isn't asked for again at once.
+        Remove-Item "$data\link" -ErrorAction SilentlyContinue
+        Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ linked = $true } -Environment @{ STAND_IN_LINKED = '' }
+        Test-That 'a linked player is started' (Test-Told '"get_queue"')
+        Start-Sleep -Milliseconds 600; Save-Shot 'signing-in'
+        Start-Sleep -Seconds 21; Save-Shot 'asked-again'
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+    } finally { Stop-Checked }
+}
+if ($Parts -contains 6) {
+    try {
+        # What Spotify would send, made of the stand-in.
+        $made = "$WorkDir\made\soloist_release"
+        New-Item -ItemType Directory -Force $made, "$WorkDir\soloist\data" | Out-Null
+        Remove-Item "$WorkDir\player.zip", "$WorkDir\Kelpline\player", "$WorkDir\soloist\data\expired" -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+        Copy-Item "$StandIns\stand_in_player.exe" "$made\soloist.exe"
+        Compress-Archive -Path $made -DestinationPath "$WorkDir\player.zip"
+        $own = "$WorkDir\Kelpline\player\soloist.exe"
+        $from = @{ KELPLINE_CHECK_PLAYER = '{site}/player.zip' }
+        Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ soloist = $null } -Environment $from
+        Save-Shot 'no-player'
+        Push-Click 1040 755 700; Save-Shot 'guide'
+        Test-That 'one press brings the player' (Wait-Until { Test-Path $own } 10000)
+        Test-That 'and starts it' (Test-Told '"get_queue"')
+        Test-That 'its place is remembered' (Test-Saved { param($s) $s.soloist -eq $own })
+        Start-Sleep -Milliseconds 700; Save-Shot 'player-ready'
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+        Stop-Checked
+
+        # An expired one is replaced without a word from the user.
+        [IO.File]::WriteAllText("$WorkDir\soloist\data\expired", '')
+        Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ soloist = $own } -Environment $from
+        Test-That 'an expired player is renewed by itself' ((Test-Asked 'GET /player\.zip') -and (Test-Told '"get_queue"'))
+        Test-That 'once' ((Measure-Asked 'GET /player\.zip') -eq 1)
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+        Stop-Checked
+
+        # One that the user downloaded is taken in, and the download can go.
+        Remove-Item "$WorkDir\Kelpline\player" -Recurse -Force -Confirm:$false
+        Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ soloist = "$made\soloist.exe" }
+        Test-That 'a downloaded player is taken in' ((Test-Told '"get_queue"') -and (Test-Saved { param($s) $s.soloist -eq $own }) -and (Test-Path $own))
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+    } finally { Stop-Checked }
+}
+if ($Parts -contains 7) {
+    try {
+        # The user's own menu and page.
+        Start-Checked -Size '1280x800' -Settings @{ linked = $true }
+        Start-Sleep -Milliseconds 700
+        Push-Click 1050 38 700; Save-Shot 'profile-menu'
+        Push-Click 1050 215 1200; Save-Shot 'profile'
+        Test-That 'the menu leads to the profile' ((Compare-Lit 'profile-menu' 'profile') -gt 2000)
+        [KelpWindow]::Key($h, 0x1B); Start-Sleep -Milliseconds 200
+        [KelpWindow]::Close($h)
+        Test-That 'closing still ends the program' (Test-Ended 5000)
+    } finally { Stop-Checked }
+}
+if ($Parts -contains 8) {
+    # A made-up app that shows three songs in Windows' media controls.
+    $pressed = "$WorkDir\app.log"; $opened = "$WorkDir\opened.log"
+    $follow = @{ KELPLINE_CHECK_APP = 'stand_in_app.exe'; KELPLINE_CHECK_OPENED = $opened }
+    $other = $null
+    try {
+        New-Item -ItemType Directory -Force $WorkDir | Out-Null
+        Remove-Item $pressed, $opened, "$WorkDir\requests.log" -ErrorAction SilentlyContinue
+        $b = New-Object Drawing.Bitmap 300, 300; $g = [Drawing.Graphics]::FromImage($b)
+        $g.Clear([Drawing.Color]::FromArgb(214, 60, 120)); $g.FillEllipse([Drawing.Brushes]::Gold, 90, 90, 120, 120); $g.Dispose()
+        $b.Save("$WorkDir\app-cover.png"); $b.Dispose()
+
+        # The first start: nobody is signed in, and there is no player.
+        $alone = $follow.Clone(); $alone.KELPLINE_CHECK_API = 'http://127.0.0.1:9/v1/'
+        Start-Checked -Size '1280x1000' -OwnPlayer -Settings @{ soloist = $null } -Environment $alone
+        Start-Sleep -Milliseconds 2500; Save-Shot 'first-start'
+        Push-Click $own[0] $own[1] 900; Save-Shot 'own-1'
+        Push-Wheel -20 600 500; Push-Click $terms[0] $terms[1] 600; Save-Shot 'terms'
+        Test-That 'the terms can be read before connecting' ((Compare-Lit 'own-1' 'terms' 880) -gt 25)
+        [KelpWindow]::Key($h, 0x24, $false); Push-Wheel 60 600 500
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+        Stop-Checked
+        Start-Checked -Size '1280x1000' -OwnPlayer -Settings @{ soloist = $null } -Environment $alone
+        Start-Sleep -Milliseconds 2500; Push-Click $through[0] $through[1] 700
+        Test-That 'one press changes to Spotify''s app' ((Test-Saved { param($s) $s.through_app }) -and (Read-Log $opened) -match '^spotify:')
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+        Stop-Checked
+
+        # Spotify's app isn't open yet.
+        Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ through_app = $true } -Environment $alone
+        Save-Shot 'app-closed'
+        $other = Start-Process "$StandIns\stand_in_app.exe" -ArgumentList "`"$pressed`"", "`"$WorkDir\app-cover.png`"" -PassThru -WindowStyle Hidden
+        Start-Sleep -Milliseconds 3500; Save-Shot 'app-playing'
+        Test-That 'the song of the app is shown' ((Compare-Lit 'app-closed' 'app-playing') -ge 0 -and (Get-Process -Id $other.Id -ErrorAction SilentlyContinue))
+        [KelpWindow]::Key($h, 0x20)
+        Test-That 'pausing reaches the app' (Wait-Until { (Read-Log $pressed) -match 'pause' })
+        Start-Sleep -Milliseconds 500; [KelpWindow]::Key($h, 0x20)
+        Test-That 'and playing' (Wait-Until { (Read-Log $pressed) -match '(?s)pause.*play' })
+        [KelpWindow]::Key($h, 0x27, $true)
+        Test-That 'the next song can be asked for' (Wait-Until { (Read-Log $pressed) -match 'next' })
+        Start-Sleep -Milliseconds 1600; Save-Shot 'app-next'
+        Push-Click 640 718 300
+        Test-That 'a place in the song too' (Wait-Until { (Read-Log $pressed) -match 'seek (9|10)\d{4}' })
+        [KelpWindow]::Close($h)
+        Test-That 'closing Kelpline leaves the app alone' ((Test-Ended 5000) -and -not $other.HasExited)
+        Stop-Checked
+
+        # Signed in as a friend: songs open in the app, and its song is recognised.
+        Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ through_app = $true } -Environment $follow
+        Test-That 'the song is looked up by its name' (Test-Asked 'GET /v1/search\?.*Bus.*Home')
+        Push-Click 140 295 1200
+        Push-Click 560 315 500
+        Test-That 'a song opens in the app' (Wait-Until { (Read-Log $opened) -match 'spotify:track:made1' })
+        Test-That 'and nothing is asked of the player for Premium' ((Measure-Asked 'me/player/play') -eq 0)
+        Start-Sleep -Milliseconds 400; Save-Shot 'app-signed-in'
+        [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 500
+        Push-Click 674 172 900; Save-Shot 'app-settings'
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+    } finally {
+        Stop-Checked
+        if ($other -and -not $other.HasExited) { Stop-Process -Id $other.Id -Force -Confirm:$false }
+    }
+}
+if ($Parts -contains 9) {
+    $realMenu = $env:APPDATA
+    $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KelplineCheck'
+    $there = "$WorkDir\Programs\Kelpline\Kelpline.exe"
+    $link = "$WorkDir\roaming\Microsoft\Windows\Start Menu\Programs\Kelpline.lnk"
+    try {
+        Remove-Item "$WorkDir\Programs", "$WorkDir\roaming" -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+        $env:APPDATA = "$WorkDir\roaming"
+        Start-Checked -Size '1280x1000'
+        [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 500
+        Push-Click 484 172 900; Push-Wheel 60 600 500; Save-Shot 'everyday'
+        Push-Click $install[0] $install[1] 300
+        Test-That 'the program goes to the Start menu' ((Wait-Until { Test-Path $link }) -and (Wait-Until { Test-Path $entry }))
+        Test-That 'as the same file' ((Get-FileHash $there).Hash -eq (Get-FileHash $Exe).Hash)
+        Start-Sleep -Milliseconds 700; Save-Shot 'installed'
+        $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+        Test-That 'which the shortcut opens' ($target -eq $there)
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+        $env:LOCALAPPDATA = $WorkDir
+        $gone = Start-Process $there -ArgumentList '--uninstall' -PassThru -Wait
+        Test-That 'Windows can remove it again' ($gone.ExitCode -eq 0 -and -not (Test-Path $there) -and -not (Test-Path $link) -and -not (Test-Path $entry))
+    } finally {
+        Stop-Checked; $env:APPDATA = $realMenu
+        Remove-Item $entry -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+    }
+}
+if ($Parts -contains 10) {
+    # The first start of someone with a few music files and nothing else. No sound is made.
+    $realHome = $env:USERPROFILE
+    try {
+        $music = "$WorkDir\home\Music"
+        Remove-Item "$WorkDir\home", "$WorkDir\Kelpline\files.json" -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force "$music\Tides", "$music\Loose" | Out-Null
+        $n = 0
+        foreach ($name in 'Tides\Low Balcony - Paper Lanterns', 'Tides\Low Balcony - Second Bus Home', 'Tides\Low Balcony - Static Garden', 'Loose\June Okafor - Orange Hours', 'Loose\Glass Tram - Long Distance') {
+            # A minute and a bit of silence.
+            $n++; $bytes = 16000 * (60 + 10 * $n); $w = New-Object IO.BinaryWriter ([IO.File]::Create("$music\$name.wav"))
+            $w.Write([Text.Encoding]::ASCII.GetBytes('RIFF')); $w.Write([int](36 + $bytes)); $w.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt ')); $w.Write([int]16); $w.Write([int16]1); $w.Write([int16]1); $w.Write([int]8000); $w.Write([int]16000); $w.Write([int16]2); $w.Write([int16]16)
+            $w.Write([Text.Encoding]::ASCII.GetBytes('data')); $w.Write([int]$bytes); $w.Write((New-Object byte[] $bytes)); $w.Dispose()
+        }
+        $b = New-Object Drawing.Bitmap 300, 300; $g = [Drawing.Graphics]::FromImage($b)
+        $g.Clear([Drawing.Color]::White); $g.FillRectangle((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(215, 40, 50))), 0, 90, 300, 120); $g.Dispose()
+        $b.Save("$music\Tides\cover.png"); $b.Dispose()
+        $env:USERPROFILE = "$WorkDir\home"
+        Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ soloist = $null; welcomed = $false } -Environment @{ KELPLINE_CHECK_API = 'http://127.0.0.1:9/v1/'; KELPLINE_CHECK_SILENT = '1' }
+        Start-Sleep -Milliseconds 600; Save-Shot 'hello'
+        Push-Click $next[0] $next[1] 900; Save-Shot 'pick-dark'
+        Push-Click $light[0] $light[1] 900; Save-Shot 'pick-light'
+        Test-That 'light is one press away' (Test-Saved { param($s) $s.look.mode -eq 'light' })
+        Push-Click $dark[0] $dark[1] 900
+        Push-Click $next[0] $next[1] 900; Save-Shot 'layout'
+        Push-Click $compact[0] $compact[1] 500
+        Test-That 'the rows of songs can be chosen' (Test-Saved { param($s) $s.look.rows -eq 'compact' })
+        Push-Click $next[0] $next[1] 900; Save-Shot 'sources'
+        Push-Click $folder[0] $folder[1] 1600; Save-Shot 'files'
+        Test-That 'the music folder is taken in' (Test-Saved { param($s) $s.welcomed -and $s.music.Count -eq 1 })
+        Push-Click 560 370 1500; Save-Shot 'file-plays'
+        Test-That 'a file plays, and is there again next time' (Test-Saved { param($s) $s.last.track -like 'file:song:*' })
+        [KelpWindow]::Key($h, 0x27, $true); Start-Sleep -Milliseconds 700
+        [KelpWindow]::Key($h, 0x55, $true); Start-Sleep -Milliseconds 700; Save-Shot 'file-queue'
+        [KelpWindow]::Close($h)
+        Test-That 'closing ends everything' (Test-Ended 5000)
+        $kept = Read-Settings; Stop-Checked
+
+        # The next time, the welcome stays away and the song is picked up.
+        $env:USERPROFILE = "$WorkDir\home"
+        Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ soloist = $null; welcomed = $true; music = @($music); last = $kept.last } -Environment @{ KELPLINE_CHECK_API = 'http://127.0.0.1:9/v1/'; KELPLINE_CHECK_SILENT = '1' }
+        Start-Sleep -Milliseconds 1200; [KelpWindow]::Key($h, 0x20); Start-Sleep -Milliseconds 900; Save-Shot 'next-time'
+        Test-That 'the welcome shows only once' ((Compare-Lit 'hello' 'next-time') -gt 1000)
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+    } finally { Stop-Checked; $env:USERPROFILE = $realHome }
+}
+if ($Parts -contains 11) {
+    # One press on the first page does all of it, in folders of its own.
+    $realHome = $env:USERPROFILE; $realMenu = $env:APPDATA
+    $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KelplineCheck'
+    $opened = "$WorkDir\opened.log"; $link = "$WorkDir\roaming\Microsoft\Windows\Start Menu\Programs\Kelpline.lnk"
+    $quiet = @{ KELPLINE_CHECK_API = 'http://127.0.0.1:9/v1/'; KELPLINE_CHECK_SILENT = '1'; KELPLINE_CHECK_OPENED = $opened; KELPLINE_CHECK_APP = 'nobody.exe' }
+    try {
+        Remove-Item "$WorkDir\home", "$WorkDir\roaming", "$WorkDir\Programs", $opened, "$WorkDir\Kelpline\files.json" -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+        foreach ($name in 'Music\Low Balcony - Paper Lanterns', 'Downloads\June Okafor - Orange Hours') {
+            New-Item -ItemType Directory -Force (Split-Path "$WorkDir\home\$name") | Out-Null
+            $bytes = 16000 * 70; $w = New-Object IO.BinaryWriter ([IO.File]::Create("$WorkDir\home\$name.wav"))
+            $w.Write([Text.Encoding]::ASCII.GetBytes('RIFF')); $w.Write([int](36 + $bytes)); $w.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt ')); $w.Write([int]16); $w.Write([int16]1); $w.Write([int16]1); $w.Write([int]8000); $w.Write([int]16000); $w.Write([int16]2); $w.Write([int16]16)
+            $w.Write([Text.Encoding]::ASCII.GetBytes('data')); $w.Write([int]$bytes); $w.Write((New-Object byte[] $bytes)); $w.Dispose()
+        }
+        foreach ($has in 'yes', 'no') {
+            $env:USERPROFILE = "$WorkDir\home"; $env:APPDATA = "$WorkDir\roaming"
+            Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ soloist = $null; welcomed = $false } -Environment ($quiet + @{ KELPLINE_CHECK_INSTALLED = $has })
+            Start-Sleep -Milliseconds 500; Save-Shot "auto-first-$has"
+            Push-Click $press[0] $press[1] 1500; Save-Shot "auto-half-$has"
+            Start-Sleep -Milliseconds 3500; Save-Shot "auto-done-$has"
+            Test-That "it finds the music by itself (Spotify's app: $has)" (Test-Saved { param($s) $s.music.Count -eq 2 -and $s.small_player -and -not $s.through_app })
+            Test-That 'and is in the Start menu' (Wait-Until { Test-Path $link })
+            Push-Click $listen[0] $listen[1] 1500; Save-Shot "auto-end-$has"
+            Test-That 'then it is ready to play' (Test-Saved { param($s) $s.welcomed })
+            [KelpWindow]::Close($h); Test-That 'closing ends everything' (Test-Ended 5000)
+            Stop-Checked
+        }
+        Test-That "Spotify's app is left alone" ((Read-Log $opened).Trim() -eq '')
+    } finally {
+        Stop-Checked; $env:USERPROFILE = $realHome; $env:APPDATA = $realMenu
+        Remove-Item $entry -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+    }
+}
+if ($Parts -contains 12) {
+    # A Free account: a search, a library and a player that need no key, all with
+    # made-up services. The stand-in signs in and presses play as a listener would.
+    $free = @{ KELPLINE_CHECK_API = 'http://127.0.0.1:9/v1/'; KELPLINE_CHECK_OPEN = '{site}'; KELPLINE_CHECK_EMBED = '{site}/embed.js'; KELPLINE_CHECK_SITE = '{site}'; KELPLINE_CHECK_ABOUT = '{site}/oembed'; WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--autoplay-policy=no-user-gesture-required' }
+    $mine = @{ soloist = $null; small_player = $true; sound = @{ volume = 70 } }
+    # Whether the stand-in's own colour is at a place, which is in the card at first.
+    function Get-Shade([string] $shot, [int] $x = 1130, [int] $y = $player) {
+        $b = [Drawing.Bitmap]::FromFile("$OutDir\$shot.png"); try { $c = $b.GetPixel($x, $y); [Math]::Abs($c.R - 0x1f) + [Math]::Abs($c.G - 0xa3) + [Math]::Abs($c.B - 0x4a) -lt 40 } finally { $b.Dispose() }
+    }
+    function Get-Views { @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like "*$WorkDir*" }) }
+    function Get-Mixer { $browser = Get-Views | Where-Object { $_.CommandLine -notmatch '--type=' } | Select-Object -First 1; [int](& "$StandIns\volume_of.exe" $browser.ProcessId) }
+    function Read-Library { Read-Log "$WorkDir\Kelpline\library.json" | ConvertFrom-Json }
+    try {
+        Remove-Item "$WorkDir\Kelpline\browser", "$WorkDir\Kelpline\library.json" -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+        Start-Checked -Size '1280x800' -OwnPlayer -Settings $mine -Environment $free
+        Start-Sleep -Milliseconds 900; Save-Shot 'free-home'
+        Test-That 'nothing of a browser runs before it is needed' ((Get-Views).Count -eq 0)
+        Push-Click $signIn[0] $signIn[1] 300
+        Test-That "Spotify's page for signing in opens" (Wait-Until { (Read-Log "$WorkDir\requests.log") -match 'GET /login' } 15000)
+        Start-Sleep -Milliseconds 1200; Save-Shot 'free-sign-in'
+        Test-That 'and closes by itself when that is done' (Test-Saved { param($s) $s.signed_in })
+        Start-Sleep -Milliseconds 900; Save-Shot 'free-signed-in'
+
+        Push-Click $box[0] $box[1] 300
+        [KelpWindow]::Type($h, 'balcony')
+        Test-That 'the search asks no account' (Test-Asked 'GET /apple/search\?term=balcony')
+        Test-That 'and where the songs are on Spotify' (Test-Asked 'POST /brainz/spotify-id-from-metadata/json \[\{"artist_name"')
+        Start-Sleep -Milliseconds 1500; Save-Shot 'free-search'
+        Push-Click $song[0] $song[1] 300
+        Test-That 'a press on a song puts it in the player' (Test-Asked 'pressed/load-spotify-track-madeOpenSong0')
+        Test-That 'and starts it' (Test-Asked 'pressed/program-starts')
+        Start-Sleep -Milliseconds 2500; Save-Shot 'free-plays'
+        Test-That 'the volume is as it last was' ((Get-Mixer) -eq 70)
+        [KelpWindow]::Key($h, 0x26, $true)
+        Test-That 'and can be changed' (Wait-Until { (Get-Mixer) -gt 70 })
+        Test-That 'what was heard is noted' (Wait-Until { (Read-Library).heard.Count -eq 1 })
+        [KelpWindow]::Key($h, 0x20)
+        Test-That 'it can be paused' (Test-Asked 'pressed/pause')
+        Start-Sleep -Milliseconds 400; [KelpWindow]::Key($h, 0x20)
+        Test-That 'and goes on' (Test-Asked 'pressed/resume')
+        Push-Click $end[0] $end[1] 300
+        Test-That 'a song that ends is followed by the next' (Test-Asked '(?s)pressed/seek-19\d.*pressed/load-spotify-track-madeOpenSong1')
+        Start-Sleep -Milliseconds 700; [KelpWindow]::Key($h, 0x27, $true)
+        Test-That 'the next one is a key away' (Test-Asked 'pressed/load-spotify-track-madeShySong2')
+        Test-That 'a preview is noticed, and the listener starts it' (Test-Asked '(?s)(load-spotify-track-madeShySong2.*){2}listener-starts')
+        Start-Sleep -Milliseconds 700; Save-Shot 'free-by-hand'
+
+        Push-Click $tuner[0] $tuner[1] 700; Save-Shot 'free-covered'
+        [KelpWindow]::Key($h, 0x1B); Start-Sleep -Milliseconds 600; Save-Shot 'free-back'
+        Push-Click $card[0] $card[1] 900; Save-Shot 'free-flat'
+        Push-Click $card[0] $card[1] 900; Save-Shot 'free-tall'
+        Test-That 'the player steps aside for the equaliser' ((Get-Shade 'free-plays') -and -not (Get-Shade 'free-covered') -and (Get-Shade 'free-back'))
+        Test-That 'and moves with the card' ((Get-Shade 'free-flat' 1095 620) -and (Get-Shade 'free-tall'))
+        $sum = (Get-Views | ForEach-Object { (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).PrivateMemorySize64 } | Measure-Object -Sum).Sum / 1MB
+        "INFO  the small player uses $([Math]::Round($sum)) MB in $((Get-Views).Count) processes"
+        [KelpWindow]::Close($h)
+        Test-That 'closing ends everything' (Test-Ended 5000)
+        Test-That 'the browser too' (Wait-Until { (Get-Views).Count -eq 0 } 8000)
+        Stop-Checked
+
+        # Windows keeps the volume for other programs with web views as well.
+        $mine.sound = @{}
+        Start-Checked -Size '1280x800' -OwnPlayer -Settings $mine -Environment $free
+        Start-Sleep -Milliseconds 900; Save-Shot 'free-next-time'
+        Push-Click $box[0] $box[1] 300; [KelpWindow]::Type($h, 'balcony'); Start-Sleep -Milliseconds 2200
+        Push-Click $song[0] $song[1] 300
+        Test-That 'someone who presses a song first is asked to sign in, and then it plays' (Wait-Until { (Read-Log "$WorkDir\requests.log") -match '(?s)GET /login.*pressed/program-starts' } 20000)
+        Start-Sleep -Milliseconds 1500
+        Test-That 'the volume of web views is as it was before' ((Get-Mixer) -eq 100)
+        Test-That 'what was heard stays between starts' ((Read-Library).heard.Count -ge 2)
+        [KelpWindow]::Key($h, 0x4C, $true)
+        Test-That 'a song can be liked' (Wait-Until { (Read-Library).liked.Count -eq 1 })
+        Push-Click $artist[0] $artist[1] 2200; Save-Shot 'free-artist'
+        Test-That 'the artist has a page' (Test-Asked 'GET /apple/lookup\?id=100&entity=album')
+        Push-Click $album[0] $album[1] 1800; Save-Shot 'free-album'
+        Test-That 'and so has the album' (Test-Asked 'GET /apple/lookup\?id=200&entity=song')
+        Push-Click 90 140 900; Save-Shot 'free-liked'
+        Push-Click 90 182 900; Save-Shot 'free-queue'
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+    } finally { Stop-Checked }
+}
+if ($Parts -contains 13) {
+    # Someone disconnects the account while the linked player goes on playing.
+    $open = @{ KELPLINE_CHECK_OPEN = '{site}'; KELPLINE_CHECK_ABOUT = '{site}/oembed'; KELPLINE_CHECK_PASTE = "$WorkDir\nothing.txt" }
+    try {
+        Remove-Item "$WorkDir\Kelpline\library.json" -Force -Confirm:$false -ErrorAction SilentlyContinue
+        Start-Checked -Size '1280x800' -Settings @{ linked = $true } -Environment $open
+        Start-Sleep -Milliseconds 800
+        [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 600; Push-Click 674 172 900; Push-Wheel -3 600 500; Save-Shot 'account-before'
+        Push-Click $leave[0] $leave[1] 1500; Save-Shot 'account-gone'
+        Push-Click $box[0] $box[1] 300; [KelpWindow]::Type($h, 'balcony')
+        Test-That 'after disconnecting, the search still works' (Test-Asked 'GET /apple/search\?term=balcony')
+        Start-Sleep -Milliseconds 1500; Save-Shot 'account-search'
+        Push-Click $song[0] $song[1] 600
+        Test-That 'and songs still play' (Test-Told '"command":"play".*madeOpenSong0|madeOpenSong0.*"command":"play"')
+        Test-That 'followed by the next ones' (Test-Told 'add_to_queue.*madeOpenSong1|madeOpenSong1.*add_to_queue')
+        [KelpWindow]::Key($h, 0x24, $false); Push-Click 140 106 900; Save-Shot 'account-home'
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+    } finally { Stop-Checked }
+}
+exit $failed

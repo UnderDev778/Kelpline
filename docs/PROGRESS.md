@@ -1,0 +1,72 @@
+# What is checked
+
+"The owner" is the person who has Kelpline made and tries it with a real account.
+
+Updated 2026-12-26.
+
+| Item | Status | Evidence |
+|---|---|---|
+| Layout, 25 themes, look settings | VERIFIED LOCALLY | Pictures of the themes in `design/shots`; `tools/settings-check.ps1` |
+| Profile picture, name, menu and page | VERIFIED WITH SPOTIFY | The owner's name and picture showed on 2026-12-26; `tools/settings-check.ps1 -Parts 7` |
+| Folding the library and closing the card smoothly | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 1` follows it step by step |
+| Colours from the playing cover | VERIFIED WITH SPOTIFY | Compared before and after on 50 covers from the owner's library: blue stays blue, grey stays grey, and skin no longer decides. Unit tests for contrast in every colour |
+| Sign-in, saved session | VERIFIED WITH SPOTIFY | The owner signed in; playlists, covers and song lists loaded |
+| Search with filters, playlist, album and artist pages, home | IMPLEMENTED - PARTLY VERIFIED | On-screen checks against `stand_in_api`; an earlier version showed the owner's playlists |
+| Sorting, finding in a list, making playlists, taking songs out | IMPLEMENTED - UNVERIFIED | `tools/browse-check.ps1` against `stand_in_api`; never tried on a real library |
+| Lists copied from YouTube and SoundCloud | IMPLEMENTED - PARTLY VERIFIED | Unit tests with the lines that one real page of each gave; no whole page brought in yet |
+| Setting up Soloist's key in the app | VERIFIED LOCALLY | `tools/settings-check.ps1` with a made-up key; the real Soloist took one in a throwaway folder |
+| Playing on its own through Soloist | VERIFIED WITH SPOTIFY | On 2026-12-26 a real song played with Spotify's app closed: the sound output's level moved for 5 seconds without a gap, quality "High". After a restart Soloist signed in by itself |
+| Starting a song inside its playlist on the real player | VERIFIED WITH SPOTIFY | After a restart of the PC the owner's playlist went on with shuffle, and nothing was logged. Changing the loudness while a song plays, which once lost the playlist, has not been tried again |
+| The queue: rows, whole lists, its page | VERIFIED WITH SPOTIFY | A song added with the plus was next on the real player on 2026-12-26; whole lists only with `tools/browse-check.ps1 -Parts 3` |
+| Getting, keeping and renewing the player | PARTLY VERIFIED WITH SPOTIFY | The owner's download was taken into Kelpline's folder and runs from there. Downloading and renewing are checked with a made-up download (`tools/settings-check.ps1 -Parts 6`) |
+| Equaliser in the player with 16 ready-made sounds | VERIFIED WITH SPOTIFY | On 2026-12-26, after the restart, with a real song: the level at the owner's headset followed the settings (-12 dB asked, -11.9 measured) and Kelpline's own file. Test tones show the right pitches are raised (`tools/equaliser-check.ps1`). How it sounds is for the owner to say |
+| Settings that arrive, unfold and slide | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 1` follows the unfolding step by step |
+| Showing that one step, and noticing when it is done | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 5` with a stand-in |
+| Volume past 100% | VERIFIED WITH SPOTIFY | Turning up did nothing once songs reached the maximum, as the owner noticed. `kelp-loud` raises what is between the peaks. With real songs on 2026-12-26 the peaks stayed at 0.97 of the maximum and never reached it, at every setting up to 400% (before: at the maximum 89 to 100% of the time). With made-up music 400% gives +7.8 dB |
+| Raised equaliser bands don't make the rest quieter | PARTLY VERIFIED | On the owner's PC Extra bass took 3 to 6 dB off the whole song. The loud part now catches those peaks, so a quarter of the room is enough: about 3.5 dB more for voices in `kelp-loud`'s test. Not measured with a real song since |
+| The volume is kept between starts | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 2` with a stand-in; the real player's 100% was saved in the owner's settings |
+| The handle beside long lists | VERIFIED LOCALLY | `tools/browse-check.ps1 -Parts 4` with a playlist of 900 songs |
+| Playing through Spotify's own app, for accounts without Premium | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 8` with a made-up app in Windows' media controls. Never tried with Spotify's app, for which `cargo run -p kelp-windows --example watch_app` prints what it reports: whether it starts a song by itself when it is opened from Kelpline is not known |
+| Listening without a key, for Free accounts: search, albums, artists, liked songs, playlists, history, queue, signing in | PARTLY VERIFIED | `tools/settings-check.ps1 -Parts 12` with made-up services and a made-up player. The real search and Spotify's real player were tried signed out on 2026-12-26: six searches found the original first or among the first, and albums were complete or nearly. Spotify then gives a preview when Kelpline presses play, which it notices. Whether whole songs start by themselves for someone who is signed in isn't known, nor whether signing in with Google, Facebook or Apple works |
+| Disconnecting the account while the linked player goes on, and connecting again | VERIFIED WITH SPOTIFY | The owner ran into it on 2026-12-26: only the first page was left, with no way back. `tools/settings-check.ps1 -Parts 13` repeats the steps. The owner then connected again with one press and got the playlists back |
+| Equaliser changes while Equalizer APO reads its settings | VERIFIED LOCALLY | A unit test holds the file open as APO does. The owner saw the error before that; not seen since |
+| Music files: finding, tags, covers, playing, queue, resuming | VERIFIED LOCALLY | 11 unit tests without a sound; `tools/settings-check.ps1 -Parts 10` with made-up WAV files; MP3, FLAC, M4A (AAC and ALAC), OGG and WAV made with ffmpeg are read, play and can be jumped in. An MP3, a FLAC and an M4A reached the owner's sound card at the level asked for (`cargo run -p kelp-files --example play_file`); not listened to yet |
+| The welcome: look, layout, where the music is | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 10` |
+| "Set it all up for me": look, music, Spotify's small player, Start menu | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 11`, with and without Spotify's app, in folders of its own |
+| Giving memory back | VERIFIED LOCALLY | `tools/memory-measure.ps1`, before and after |
+| The guided setup of Spotify | PARTLY VERIFIED | The first page and getting the player with stand-ins (`-Parts 6, 8`); nobody has gone through all of it on Spotify's page |
+| White in the colours of the song | VERIFIED LOCALLY | Unit tests with made-up covers |
+| The Start menu entry, and removing it | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 9` in folders of its own |
+| Shortcuts, media keys, mini player, sleep timer | VERIFIED LOCALLY | `tools/settings-check.ps1`; media keys only in unit tests |
+| Logo and program icon | VERIFIED LOCALLY | Drawn at 16 to 256 px and looked at |
+| Motion and gliding lists | VERIFIED LOCALLY | `tools/frame-measure.ps1`, `tools/browse-check.ps1` |
+| Extensions | Not started | - |
+| The project's page, guide, terms, privacy notes, automatic checks | IMPLEMENTED | - |
+
+Checks: 86 unit tests in the app, 11 in `kelp-files`, 52 in `kelp-spotify`, 9 in `kelp-sound`,
+10 in `kelp-windows`, 6 in `kelp-loud` and 5 in `kelp-embed`, Clippy with warnings denied,
+`tools/browse-check.ps1` (51 checks), `tools/settings-check.ps1` (115),
+`tools/click-check.ps1`, `tools/capture.ps1` and `tools/frame-measure.ps1`.
+Their windows stay behind the user's own. Run them one at a time, and not while
+something is being built, because some of them watch the clock.
+
+## Known problems
+
+- If Spotify can't start a song on Kelpline's player, only that song plays, and a
+  message says so.
+- A sorted or searched list plays at most 100 songs, because Spotify takes no more
+  at once.
+- Kelpline doesn't read Windows' setting for turning animations off.
+- The Spotify logo that Spotify's rules ask for is only on the search page.
+- The playback line can't be changed from the keyboard, except in steps of 10
+  seconds with Shift and the arrows.
+- Soloist's socket has no authentication, so any local program can control it.
+- Spotify's small player lies above everything that Kelpline draws, so it disappears while
+  a menu or the equaliser is open.
+- Without a key, a song whose name Spotify writes in an unusual way may not be found.
+
+## Building
+
+A very long path to the project can exceed what the linker accepts. Set `CARGO_TARGET_DIR`
+to a short folder then. Two GPUI crates are patched copies in `vendor/`; each has a
+`KELPLINE-CHANGES.md`. The icon needs the Windows SDK's `rc.exe`.

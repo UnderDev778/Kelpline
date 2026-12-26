@@ -1,0 +1,4 @@
+# Puts Microsoft's C runtime into the program, so that it starts on any PC, and into
+# the sound part, which Windows' sound service loads.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Kelpline</title>
+<!-- Shows Spotify's player exactly as Spotify gives it, and tells Kelpline what it says
+     through the ways that Spotify documents for this. -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; }
+  iframe { display: block; }
+</style>
+<div id="player"></div>
+<script>
+  // In a function of its own, so that no name here meets one of Spotify's script.
+  (() => {
+    const say = word => window.ipc.postMessage(JSON.stringify(word));
+    let api, player, wanted, begin;
+    const make = () => {
+      if (!api || !wanted) return;
+      const options = { uri: wanted, width: '100%', height: '100%' };
+      api.createController(document.getElementById('player'), options, made => {
+        player = made;
+        if (begin) made.play();
+        made.addListener('ready', () => say({ kind: 'ready' }));
+        made.addListener('playback_started', e => say({ kind: 'started', uri: e.data.playingURI }));
+        made.addListener('playback_update', e => say({
+          kind: 'update', uri: e.data.playingURI, position: e.data.position,
+          duration: e.data.duration, paused: e.data.isPaused, buffering: e.data.isBuffering,
+        }));
+      });
+    };
+    window.kelpline = {
+      open(uri, start) {
+        [wanted, begin] = [uri, start];
+        if (!player) return make();
+        player.loadUri(uri);
+        if (start) player.play();
+      },
+      again() { player?.seek(0); player?.resume(); },
+      pause() { player?.pause(); },
+      resume() { player?.resume(); },
+      seek(seconds) { player?.seek(seconds); },
+      colour(value) { document.body.style.background = value; },
+    };
+    window.onSpotifyIframeApiReady = given => { api = given; make(); };
+    say({ kind: 'here' });
+  })();
+</script>
+<script src="https://open.spotify.com/embed/iframe-api/v1" async></script>
+</html>

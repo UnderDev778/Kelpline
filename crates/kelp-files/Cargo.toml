@@ -1,0 +1,25 @@
+[package]
+name = "kelp-files"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Finds and plays the music files on this PC"
+
+[features]
+# Lets checks play without a sound.
+screen-check = []
+
+[dependencies]
+kelp-spotify = { path = "../kelp-spotify" }
+lofty = "0.26.0"
+rodio = { version = "0.23.0", default-features = false, features = [
+    "playback",
+    "flac",
+    "mp3",
+    "mp4",
+    "symphonia-alac",
+    "vorbis",
+    "wav",
+] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="kelp" gradientUnits="userSpaceOnUse" x1="110" y1="440" x2="430" y2="80">
+      <stop offset="0" stop-color="#1cc4b2"/>
+      <stop offset="1" stop-color="#c4f576"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="#0a2630"/>
+  <g fill="url(#kelp)">
+    <rect x="96" y="64" width="80" height="384" rx="32"/>
+    <path d="M208 246C216 158 300 76 432 64C424 178 332 252 208 246Z"/>
+    <path d="M208 268C332 262 424 334 432 448C300 436 216 356 208 268Z"/>
+  </g>
+</svg>

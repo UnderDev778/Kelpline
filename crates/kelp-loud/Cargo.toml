@@ -1,0 +1,9 @@
+[package]
+name = "kelp-loud"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Makes music louder without distorting, as a part that Equalizer APO loads"
+
+[lib]
+crate-type = ["cdylib", "rlib"]

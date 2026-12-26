@@ -1,0 +1,50 @@
+[workspace]
+members = ["crates/*"]
+exclude = ["vendor", "tools"]
+
+# See vendor/gpui_platform_windows/KELPLINE-CHANGES.md.
+[patch.crates-io]
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
+
+[package]
+name = "kelpline"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A native desktop music player"
+
+[features]
+screen-check = ["kelp-spotify/screen-check", "kelp-windows/screen-check", "kelp-files/screen-check", "kelp-embed/screen-check"]
+
+[dependencies]
+async-channel = "2.5.0"
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+kelp-embed = { path = "crates/kelp-embed" }
+kelp-files = { path = "crates/kelp-files" }
+kelp-sound = { path = "crates/kelp-sound" }
+kelp-spotify = { path = "crates/kelp-spotify" }
+kelp-windows = { path = "crates/kelp-windows" }
+raw-window-handle = "0.6"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+souvlaki = { version = "0.9.3", default-features = false }
+unicode-segmentation = "1.14.0"
+url = "2"
+windows-registry = "0.101.0"
+
+[build-dependencies]
+embed-resource = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"

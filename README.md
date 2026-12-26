@@ -1,0 +1,66 @@
+<p align="center"><img src="assets/logo.png" width="96" alt=""></p>
+<h1 align="center">Kelpline</h1>
+<p align="center"><b>Spotify, rewritten in Rust, with much better performance.</b><br>
+An unofficial, native music player for Windows that also plays your own files.</p>
+
+![A playlist in Kelpline](design/shots/playlist.png)
+
+- **Light.** One file of about 30 MB. Kelpline itself uses about 10 MB of memory while music
+  plays and you do something else, and 20 to 30 while you look around, because it is a real
+  Windows program and not a web page in a browser. Spotify's players come on top: about
+  50 MB with Premium, about 180 for the one that also works with a Free account.
+- **Yours.** 25 themes that change the whole app, most of them in the colours of the
+  song that is playing, and settings for everything in them.
+- **Complete.** Your own music files, and Spotify with search, playlists, albums, artists,
+  liked songs and the queue. Sorting, finding a song in a list, a mini player, a sleep
+  timer, media keys and shortcuts.
+- **Loud.** An equaliser with ready-made sounds, and volume up to 400% that doesn't
+  distort. Both need [Equalizer APO](https://sourceforge.net/projects/equalizerapo/),
+  which is free.
+
+| | |
+|---|---|
+| ![The welcome](design/shots/welcome.png) | ![Equaliser](design/shots/equaliser.png) |
+
+## Get it
+
+1. Download `Kelpline.exe` from the **Releases** page on the right.
+2. Open it and press **Set it all up for me**. It finds your music, gets Spotify ready and
+   adds itself to the Start menu. Or press **Next** and choose everything yourself. There is
+   nothing to install. Windows can remove it like any other app.
+
+Windows may say that it doesn't know the program, because it isn't signed. Press
+**More info** and then **Run anyway**, or [build it yourself](docs/GUIDE.md#build-it-yourself).
+
+It needs Windows 10 or 11, 64-bit.
+
+## Where the music comes from
+
+Kelpline asks when you first open it, and you can change it at any time.
+
+| Source | What you need | Memory |
+|---|---|---|
+| **Files on your PC** (MP3, FLAC, M4A, OGG, WAV) | Nothing. Choose the folder. | Lowest |
+| **Spotify, with any account**<br>*New, and still rough* | A Free or a Premium account. Sign in once, inside Kelpline. Search, albums, artists, liked songs, playlists and the queue look and work as with Premium. Spotify's own small player plays, with its ads. | About 180 MB more |
+| **Spotify, all built in** | Premium, and about five minutes once. Kelpline shows each step and notices what you copy. | Low |
+| **Spotify, through its app** | Spotify's app, with a Free or a Premium account. Kelpline shows the song and controls it. | Spotify's app runs as well |
+
+"All built in" needs a code and a key that you make on Spotify's page, because Spotify
+doesn't let apps like this share theirs. A friend can use your code instead of an own
+one: up to five people, added on that page. **[The guide](docs/GUIDE.md) has every step.**
+
+## For developers
+
+`cargo run --release` builds and starts it. See [the guide](docs/GUIDE.md#build-it-yourself),
+[how it is built](docs/ARCHITECTURE.md) and [what is checked](docs/PROGRESS.md).
+
+## Good to know
+
+Kelpline is not made, checked or supported by Spotify, and contains none of its code. It
+talks to Spotify through the interfaces that Spotify offers, and its players come from
+Spotify itself. Spotify is a trademark of Spotify AB. Read the [terms](docs/TERMS.md) and [what happens with your
+data](docs/PRIVACY.md): nothing is collected.
+
+The code is under the [MIT licence](LICENSE). The font is Sofia Sans, under the
+[SIL Open Font License](assets/fonts/OFL.txt), and `vendor/` holds changed parts of
+GPUI under Apache 2.0.

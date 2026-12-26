@@ -1,0 +1,13 @@
+[package]
+name = "kelp-sound"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Sound outputs and the optional boost through Equalizer APO"
+
+[dependencies]
+wasapi = "0.28.0"
+windows-registry = "0.101.0"
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,13 @@
+# Draws assets/logo.svg at every size Windows asks for. Run it after changing the
+# logo: cargo run --release --manifest-path tools/make-icon/Cargo.toml
+[package]
+name = "make-icon"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["ico", "png"] }
+resvg = { version = "0.49", default-features = false }
