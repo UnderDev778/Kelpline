@@ -34,7 +34,8 @@ they are on Spotify. Covers come from Apple. Neither is told who you are, but as
 website they see your internet address.
 
 Spotify's own player and its page for signing in are shown inside Kelpline and work as in a
-browser. You type your password on Spotify's page, and Kelpline doesn't see it. Spotify
+browser. You type your password on Spotify's page, and Kelpline doesn't see it. From the
+player it takes which song plays, how far it is, and links that you press. Spotify
 sets its cookies there and learns what you play, as its [privacy
 policy](https://www.spotify.com/privacy) says. They are kept in
 `%LOCALAPPDATA%\Kelpline\browser`, apart from your browser's. **Settings > Profile > Sign

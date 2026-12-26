@@ -59,8 +59,8 @@ account with a code. To bring a playlist of yours along, copy its link in Spotif
 it into the search, or copy a list of songs and use the plus beside **Playlists**.
 
 The music comes from the small player that Spotify makes for websites. It is under the
-song at the side, unchanged and with its ads. Spotify may give only 30 seconds when a
-program presses play. Kelpline notices that and asks you to press play there yourself.
+song at the side, unchanged and with its ads. If only 30 seconds of a song play, Spotify
+doesn't know who you are. Kelpline then opens Spotify's page for signing in once more.
 
 Some songs aren't found this way. **Spotify** beside the results searches on Spotify's
 website in your browser; copy the song's link there and paste it into Kelpline's search.

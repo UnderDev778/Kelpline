@@ -27,7 +27,7 @@ Updated 2026-12-26.
 | The volume is kept between starts | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 2` with a stand-in; the real player's 100% was saved in the owner's settings |
 | The handle beside long lists | VERIFIED LOCALLY | `tools/browse-check.ps1 -Parts 4` with a playlist of 900 songs |
 | Playing through Spotify's own app, for accounts without Premium | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 8` with a made-up app in Windows' media controls. Never tried with Spotify's app, for which `cargo run -p kelp-windows --example watch_app` prints what it reports: whether it starts a song by itself when it is opened from Kelpline is not known |
-| Listening without a key, for Free accounts: search, albums, artists, liked songs, playlists, history, queue, signing in | PARTLY VERIFIED | `tools/settings-check.ps1 -Parts 12` with made-up services and a made-up player. The real search and Spotify's real player were tried signed out on 2026-12-26: six searches found the original first or among the first, and albums were complete or nearly. Spotify then gives a preview when Kelpline presses play, which it notices. Whether whole songs start by themselves for someone who is signed in isn't known, nor whether signing in with Google, Facebook or Apple works |
+| Listening without a key, for Free accounts: search, albums, artists, liked songs, playlists, history, queue, signing in | PARTLY VERIFIED | `tools/settings-check.ps1 -Parts 12` with made-up services and a made-up player. The real search and Spotify's real player were tried signed out on 2026-12-26: six searches found the original first or among the first, albums were complete or nearly, and the player starts, pauses, goes on, jumps and changes songs. The first version put the player inside a page of Kelpline's, where the owner only got previews although signed in; there the browser held back Spotify's cookies. Whether whole songs play now for someone who is signed in isn't known yet, nor whether signing in with Google, Facebook or Apple works |
 | Disconnecting the account while the linked player goes on, and connecting again | VERIFIED WITH SPOTIFY | The owner ran into it on 2026-12-26: only the first page was left, with no way back. `tools/settings-check.ps1 -Parts 13` repeats the steps. The owner then connected again with one press and got the playlists back |
 | Equaliser changes while Equalizer APO reads its settings | VERIFIED LOCALLY | A unit test holds the file open as APO does. The owner saw the error before that; not seen since |
 | Music files: finding, tags, covers, playing, queue, resuming | VERIFIED LOCALLY | 11 unit tests without a sound; `tools/settings-check.ps1 -Parts 10` with made-up WAV files; MP3, FLAC, M4A (AAC and ALAC), OGG and WAV made with ffmpeg are read, play and can be jumped in. An MP3, a FLAC and an M4A reached the owner's sound card at the level asked for (`cargo run -p kelp-files --example play_file`); not listened to yet |
@@ -45,7 +45,7 @@ Updated 2026-12-26.
 
 Checks: 86 unit tests in the app, 11 in `kelp-files`, 52 in `kelp-spotify`, 9 in `kelp-sound`,
 10 in `kelp-windows`, 6 in `kelp-loud` and 5 in `kelp-embed`, Clippy with warnings denied,
-`tools/browse-check.ps1` (51 checks), `tools/settings-check.ps1` (115),
+`tools/browse-check.ps1` (51 checks), `tools/settings-check.ps1` (117),
 `tools/click-check.ps1`, `tools/capture.ps1` and `tools/frame-measure.ps1`.
 Their windows stay behind the user's own. Run them one at a time, and not while
 something is being built, because some of them watch the clock.

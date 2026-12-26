@@ -131,7 +131,7 @@ const LOOK: Duration = Duration::from_secs(4);
 const AFTER_START: Duration = Duration::from_secs(12);
 /// What is handed back may be written to the disk, so it has to be worth it: how much
 /// has come together, and how long the last time is ago.
-const LEFT_OVER: (usize, Duration) = (6 << 20, Duration::from_secs(90));
+const LEFT_OVER: (usize, Duration) = (5 << 20, Duration::from_secs(40));
 /// The same while the user is in another window.
 const LEFT_OVER_AWAY: (usize, Duration) = (2 << 20, Duration::from_secs(20));
 /// Nobody should notice it, so not while the user is doing something here.

@@ -102,8 +102,13 @@ work the same.
 
 ## Spotify's small player
 
-- It is Spotify's player for websites, through its documented iFrame API, on a page of
-  Kelpline's own (`kelp-embed/player.html`). Nothing in it is changed or covered.
+- It is Spotify's player for websites (`open.spotify.com/embed`), as a page of its own.
+  Nothing in it is changed or covered. Inside a page of Kelpline's, the browser holds back
+  Spotify's cookies as those of another site, and the player then takes everyone for signed
+  out and gives previews of half a minute.
+- `kelp-embed/listen.js` runs in that page, and in no other of Spotify's. It passes on what
+  the player says to the page around it, which here is itself. Commands go the same way as
+  with Spotify's iFrame API: play, pause, resume, seek.
 - The web views live on a thread of their own, in plain child windows. They lie above
   everything that GPUI draws, so Kelpline hides the player while a menu or the equaliser is
   open, and while the card slides.
@@ -111,9 +116,9 @@ work the same.
   Spotify leads away from it.
 - `line_up.rs` decides what comes next, here and for music files. A playlist or album of
   Spotify's from a link goes into the player as a whole.
-- Kelpline presses play through that API. If that gives a preview, it puts the song back
-  and asks the listener to press it, and tries once more after that has worked.
-- No script is put into Spotify's pages, and their cookies aren't read.
+- A song of half a minute that isn't an advertisement means that Spotify knows nobody here.
+  The page for signing in then opens once, and the song starts after that.
+- Spotify's cookies aren't read.
 - The volume is the one of Windows' mixer. Windows keeps it for the web views of all
   programs, so the old value is put back at the end.
 
