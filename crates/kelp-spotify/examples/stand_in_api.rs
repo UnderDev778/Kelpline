@@ -489,9 +489,10 @@ fn serve(mut stream: TcpStream, port: u16, dir: &Path, log: &Mutex<File>) -> std
             Ok(zip) => ("200 OK", "application/zip", zip),
             Err(_) => ("404 Not Found", "text/plain", Vec::new()),
         }
-    } else if url.path() == "/embed.js" {
-        let script = include_str!("stand_in_embed.js").replace("PORT", &port.to_string());
-        ("200 OK", "text/javascript", script.into_bytes())
+    } else if url.path().starts_with("/embed/") {
+        let script = include_str!("stand_in_embed.js");
+        let page = format!("<!doctype html><title>Stand-in</title><body><script>{script}</script>");
+        ("200 OK", "text/html", page.into_bytes())
     } else if url.path() == "/oembed" {
         let about = json!({"title": "Second Bus Home", "thumbnail_url": format!("http://127.0.0.1:{port}/cover/4?side=300&of=embed")});
         ("200 OK", "application/json", about.to_string().into_bytes())
@@ -503,7 +504,7 @@ fn serve(mut stream: TcpStream, port: u16, dir: &Path, log: &Mutex<File>) -> std
         ("200 OK", "application/json", found.into_bytes())
     } else if url.path() == "/login" {
         // A page where someone signs in after a moment.
-        let page = "<!doctype html><title>Stand-in</title><body style='background:#234;color:#fff;font:20px sans-serif'>Stand-in for signing in<script>setTimeout(() => location.href = '/', 2500)</script>";
+        let page = "<!doctype html><title>Stand-in</title><body style='background:#234;color:#fff;font:20px sans-serif'>Stand-in for signing in<script>setTimeout(() => { document.cookie = 'someone=here;path=/'; location.href = '/'; }, 2500)</script>";
         ("200 OK", "text/html", page.as_bytes().to_vec())
     } else if method != "GET" {
         let refused = sent.contains("spotify:playlist:made3");

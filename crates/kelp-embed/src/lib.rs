@@ -1,10 +1,11 @@
 //! Spotify's own small player, which is made for websites and also plays whole songs for
-//! Free accounts. It is shown unchanged on a page of Kelpline's own, in a web view that
+//! Free accounts. It is a page of Spotify's that is shown unchanged, in a web view that
 //! comes with Windows. Which song comes next is decided here, unless a whole playlist of
 //! Spotify's is in the player.
 //!
-//! When a program presses play, Spotify may give only a preview. That is noticed, and then
-//! the listener is asked to press it.
+//! It is not put inside a page of Kelpline's: the browser would then hold back Spotify's
+//! cookies as those of another site, and the player would think that nobody is signed in
+//! and only give previews. `listen.js` passes on what it says.
 //!
 //! Signing in happens on Spotify's own page, in a second web view that is there only for
 //! that. Everything here lives on one thread with a message loop, because web views do.
@@ -36,27 +37,26 @@ use kelp_spotify::{
 use kelp_windows::volume::{self, Whose};
 use serde::Deserialize;
 use wry::{
-    MemoryUsageLevel, NewWindowResponse, WebContext, WebView, WebViewBuilder,
-    WebViewBuilderExtWindows, WebViewExtWindows, http::Response,
+    MemoryUsageLevel, NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewExtWindows,
 };
 
 pub use window::Place;
 use window::{Host, Turn};
 
-const PAGE: &str = include_str!("player.html");
-const HOME: &str = "https://kelpline.localhost/";
+const LISTEN: &str = include_str!("listen.js");
+const EMPTY: &str = "about:blank";
 const SIGN_IN: &str =
     "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F";
 const WEBSITE: &str = "https://open.spotify.com/";
-const PRESS_PLAY: &str = "Press play in Spotify's player. It gives whole songs only that way.";
+const PRESS_PLAY: &str = "Spotify's player didn't start. Press play in it, under the song.";
+/// How long a song may take to start.
+const PATIENCE_MS: f64 = 9000.0;
 /// Previews are half a minute at most, and hardly any song is that short.
 const PREVIEW_MS: f64 = 31_000.0;
 /// A song that stops this close to its end is over.
 const END_MS: f64 = 2500.0;
 /// Going back this far into a song starts it again instead.
 const AGAIN_MS: f64 = 4000.0;
-/// How often Kelpline tries to press play itself after that gave a preview.
-const MOST_TRIES: u8 = 2;
 const UPCOMING: usize = 50;
 /// How far off the expected place counts as a jump.
 const JUMP_MS: f64 = 1500.0;
@@ -83,6 +83,8 @@ pub enum Ask {
     SignIn,
     /// Closes it.
     Leave,
+    /// Loads what is in the player once more, as after signing in.
+    Again,
     /// The colour around the player, as `#rrggbb`.
     Colour(String),
     /// Whether nobody looks at the window. The player then gets by with less memory.
@@ -95,6 +97,8 @@ pub enum Ask {
 
 pub enum Heard {
     Event(Event),
+    /// Only half a minute of a song is played, as for people who aren't signed in.
+    Preview,
     SignedIn,
     /// A link in the player was pressed, to this page of Spotify's website.
     Link(String),
@@ -129,20 +133,16 @@ impl Line {
     }
 }
 
-/// What the player's page says.
+/// What the player says.
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Word {
-    Here,
     Ready,
     /// These two come from the web views and not from the page.
     #[serde(skip)]
     Link(String),
     #[serde(skip)]
     SignedIn,
-    Started {
-        uri: Option<String>,
-    },
     Update {
         uri: Option<String>,
         position: f64,
@@ -191,14 +191,10 @@ struct Player<'a> {
     /// What Windows' mixer had before. It keeps that for the web views of every program,
     /// so it is put back in the end.
     old_volume: Option<f64>,
-    /// The whole song that last played, so one that the listener has started.
-    heard: Option<String>,
-    /// Whether it was Kelpline that last pressed play.
-    pushed: bool,
-    /// How often that gave a preview.
-    failed: u8,
-    /// Whether the listener has to press play now.
-    by_hand: bool,
+    /// Whether the song should start as soon as the player is there.
+    starts: bool,
+    /// Since when it should be playing.
+    pressed: Option<f64>,
     tell: &'a mut dyn FnMut(Heard) -> bool,
 }
 
@@ -235,10 +231,8 @@ pub fn run(
         volume: None,
         first_volume: volume,
         old_volume: None,
-        heard: None,
-        pushed: false,
-        failed: 0,
-        by_hand: false,
+        starts: false,
+        pressed: None,
         tell: &mut tell,
     };
     let there = Event::AuthState {
@@ -332,19 +326,17 @@ impl Player<'_> {
                 return Ok(self.say_upcoming());
             }
             Ask::SignIn => self.make_site()?,
-            Ask::Leave => {
-                self.site = None;
-                // Someone may have signed in there, which the player notices on loading.
-                // A whole song means that it knows already, and it may be playing.
-                if let Some((small, _)) = &self.small
-                    && self.heard.is_none()
-                {
-                    let _ = small.load_url(HOME);
+            Ask::Leave => self.site = None,
+            Ask::Again => {
+                if let Some(uri) = self.wanted.clone() {
+                    self.put(uri);
                 }
             }
             Ask::Colour(colour) => {
-                self.script(&format!("window.kelpline?.colour({})", quoted(&colour)));
                 self.colour = colour;
+                if let Some((small, _)) = &self.small {
+                    let _ = small.set_background_color(rgba(&self.colour));
+                }
             }
             Ask::Rest(rests) => {
                 if let Some((small, _)) = &self.small {
@@ -365,27 +357,20 @@ impl Player<'_> {
     fn command(&mut self, command: Command) -> bool {
         self.line.obey(&command);
         match command {
-            Command::Pause => self.script("window.kelpline?.pause()"),
-            Command::Seek { position_ms } => {
-                self.script(&format!("window.kelpline?.seek({})", position_ms / 1000));
-            }
+            Command::Pause => self.press("pause"),
+            Command::Seek { position_ms } => self.seek(position_ms / 1000),
             Command::SetVolume { volume } => {
                 if let Some(browser) = self.browser() {
                     volume::set(Whose::ChildOf(browser), volume.percent());
                 }
                 return self.say_state();
             }
-            Command::Play { uri: None } if self.can_push() => {
-                self.pushed = true;
-                match self.now {
-                    Some(_) => self.script("window.kelpline?.resume()"),
-                    None => {
-                        let song = self.song.clone();
-                        return self.play(song);
-                    }
+            Command::Play { uri: None } if self.now.is_some() => self.press("resume"),
+            Command::Play { uri: None } => {
+                if let Some(uri) = self.wanted.clone() {
+                    self.put(uri);
                 }
             }
-            Command::Play { uri: None } if self.wanted.is_some() => return self.ask_for_play(),
             Command::SkipNext => return self.go_on_to_next(),
             Command::SkipPrev => {
                 let far = self
@@ -393,7 +378,7 @@ impl Player<'_> {
                     .as_ref()
                     .is_some_and(|now| now.where_at(clock_ms()) > AGAIN_MS);
                 if far {
-                    self.script("window.kelpline?.seek(0)");
+                    self.seek(0);
                     return true;
                 }
                 let song = self.line.back();
@@ -409,15 +394,12 @@ impl Player<'_> {
         true
     }
 
-    /// Puts this in the player. Kelpline presses play, unless that only gives previews.
+    /// Puts this in the player, which starts it when it is ready.
     fn put(&mut self, uri: String) {
-        (self.now, self.heard) = (None, None);
-        self.pushed = !self.by_hand;
-        self.script(&format!(
-            "window.kelpline?.open({}, {})",
-            quoted(&uri),
-            self.pushed
-        ));
+        (self.now, self.pressed, self.starts) = (None, None, true);
+        if let Some((small, _)) = &self.small {
+            let _ = small.load_url(&player_of(&uri));
+        }
         self.wanted = Some(uri);
     }
 
@@ -430,53 +412,49 @@ impl Player<'_> {
         if is_playable(&uri) {
             self.put(uri);
         }
-        let told = self.say_state() && self.say_upcoming();
-        told && (!self.by_hand || self.ask_for_play())
+        self.say_state() && self.say_upcoming()
     }
 
     fn go_on_to_next(&mut self) -> bool {
         let song = self.line.forward();
         if song.is_none() {
             // The end of the list. It waits at its first song.
-            self.script("window.kelpline?.pause()");
+            self.press("pause");
             self.song = self.line.current().or(self.song.take());
-            if let Some(now) = &mut self.now {
-                now.paused = true;
-            }
+            self.wanted = self.song.as_ref().map(|song| song.uri.clone());
+            // The next press on play begins the list again.
+            self.now = None;
         }
         self.play(song)
-    }
-
-    fn ask_for_play(&mut self) -> bool {
-        let message = PRESS_PLAY.to_owned();
-        (self.tell)(Heard::Event(Event::Error { message }))
-    }
-
-    /// Whether pressing play from here gives whole songs, as far as is known.
-    fn can_push(&self) -> bool {
-        let paused = self.now.as_ref().is_none_or(|now| now.paused);
-        !self.by_hand && paused && self.wanted.is_some()
     }
 
     fn forget(&mut self) -> Result<(), String> {
         (self.site, self.wanted, self.song) = (None, None, None);
         self.line.set(Vec::new(), 0);
-        (self.by_hand, self.failed) = (false, 0);
         if self.small.is_none() {
             self.make_small()?;
         }
         if let Some((small, _)) = &self.small {
             small.clear_all_browsing_data().map_err(browser_problem)?;
-            let _ = small.load_url(HOME);
+            let _ = small.load_url(EMPTY);
         }
         self.now = None;
         Ok(())
     }
 
-    fn script(&self, script: &str) {
+    /// Gives the player one of the commands of Spotify's iFrame API.
+    fn tell_player(&self, command: &str) {
         if let Some((small, _)) = &self.small {
-            let _ = small.evaluate_script(script);
+            let _ = small.evaluate_script(&format!("postMessage({command}, location.origin)"));
         }
+    }
+
+    fn press(&self, what: &str) {
+        self.tell_player(&format!("{{ command: '{what}' }}"));
+    }
+
+    fn seek(&self, seconds: u64) {
+        self.tell_player(&format!("{{ command: 'seek', timestamp: {seconds} }}"));
     }
 
     /// The browser behind the web views, whose helpers make the sound.
@@ -495,10 +473,10 @@ impl Player<'_> {
         let host = Host::new(self.parent)?;
         let (words, links) = (self.words.clone(), self.words.clone());
         let small = WebViewBuilder::new_with_web_context(&mut self.context)
-            .with_https_scheme(true)
-            .with_custom_protocol("kelpline".into(), |_, _| page())
-            .with_url("kelpline://localhost/")
-            .with_navigation_handler(|url| url.starts_with(HOME) || url.starts_with("kelpline:"))
+            .with_initialization_script(LISTEN)
+            .with_background_color(rgba(&self.colour))
+            .with_url(self.wanted.as_deref().map_or(EMPTY.to_owned(), player_of))
+            .with_navigation_handler(|url| url == EMPTY || url.starts_with(&player_of("")))
             // The artist's name, for example, leads to Spotify's website.
             .with_new_window_req_handler(move |url, _| {
                 if is_sign_in(&url) {
@@ -562,24 +540,26 @@ impl Player<'_> {
                 }
             }
         }
+        if tick && self.pressed.is_some_and(|at| clock_ms() - at > PATIENCE_MS) {
+            self.pressed = None;
+            let message = PRESS_PLAY.to_owned();
+            if !(self.tell)(Heard::Event(Event::Error { message })) {
+                return false;
+            }
+        }
         !tick || self.meet_volume()
     }
 
     fn hear(&mut self, word: Word) -> bool {
         match word {
-            Word::Here => {
-                let (colour, uri) = (quoted(&self.colour), self.wanted.clone());
-                self.script(&format!("window.kelpline.colour({colour})"));
-                if let Some(uri) = uri {
-                    self.put(uri);
+            Word::SignedIn => (self.tell)(Heard::SignedIn),
+            Word::Ready => {
+                if std::mem::take(&mut self.starts) {
+                    self.press("play");
+                    self.pressed = Some(clock_ms());
                 }
                 true
             }
-            Word::SignedIn => {
-                (self.by_hand, self.failed) = (false, 0);
-                (self.tell)(Heard::SignedIn)
-            }
-            Word::Ready | Word::Started { .. } => true,
             Word::Link(address) => (self.tell)(Heard::Link(address)),
             Word::Update {
                 uri,
@@ -588,10 +568,11 @@ impl Player<'_> {
                 paused,
                 buffering,
             } => {
+                let playing = uri.or_else(|| self.wanted.clone()).unwrap_or_default();
                 // Spotify may play the same song from another record, with another address.
                 let uri = match &self.song {
-                    Some(song) => song.uri.clone(),
-                    None => uri.or_else(|| self.wanted.clone()).unwrap_or_default(),
+                    Some(song) if !is_ad(&playing) => song.uri.clone(),
+                    _ => playing,
                 };
                 if uri.is_empty() || duration <= 0.0 || self.wanted.is_none() {
                     return true;
@@ -611,35 +592,23 @@ impl Player<'_> {
         if self.now.as_ref().is_some_and(|old| !differs(old, &new)) {
             return true;
         }
-        let whole = new.duration > PREVIEW_MS;
-        if !new.paused && !whole && std::mem::take(&mut self.pushed) {
-            // Pressing play from here only gave a preview, so the listener has to.
-            self.failed += 1;
-            self.by_hand = true;
-            if let Some(uri) = self.wanted.clone() {
-                self.put(uri);
-            }
-            return self.say_state() && self.ask_for_play();
-        }
-        if !new.paused && whole {
-            self.heard = Some(new.uri.clone());
-            if !std::mem::take(&mut self.pushed) && self.failed < MOST_TRIES {
-                // It may work now that the listener has pressed it once.
-                self.by_hand = false;
-            }
+        if !new.paused {
+            self.pressed = None;
         }
         let over = self.song.is_some() && self.now.as_ref().is_some_and(|old| is_over(old, &new));
         if over {
-            if self.line.repeat() == RepeatMode::Track && !self.by_hand {
-                self.script("window.kelpline?.again()");
+            if self.line.repeat() == RepeatMode::Track {
+                self.seek(0);
+                self.press("resume");
                 return true;
             }
             return self.go_on_to_next();
         }
-        if self.song.is_none() {
+        if self.song.is_none() && !is_ad(&new.uri) {
             self.look_up(&new.uri);
         }
-        let warn = !new.paused && !whole && self.warned.as_ref() != Some(&new.uri);
+        let short = new.duration <= PREVIEW_MS && !is_ad(&new.uri) && !new.paused;
+        let warn = short && self.warned.as_ref() != Some(&new.uri);
         let song = new.uri.clone();
         self.now = Some(new);
         if !self.say_state() {
@@ -649,8 +618,7 @@ impl Player<'_> {
             return true;
         }
         self.warned = Some(song);
-        let message = "This is only a preview. Sign in to Spotify to hear whole songs.".to_owned();
-        (self.tell)(Heard::Event(Event::Error { message }))
+        (self.tell)(Heard::Preview)
     }
 
     /// Asks Spotify for the name and cover of a song, away from this thread.
@@ -674,7 +642,14 @@ impl Player<'_> {
             self.volume = volume::read(Whose::ChildOf(browser)).or(self.volume);
         }
         let now = self.now.as_ref();
-        let track = self.song.clone().or_else(|| {
+        let ad = now.filter(|now| is_ad(&now.uri)).map(|now| Track {
+            uri: now.uri.clone(),
+            name: "Advertisement".to_owned(),
+            ..Track::default()
+        });
+        let listed = self.song.is_some();
+        let seeks = now.is_some() && ad.is_none();
+        let track = ad.or_else(|| self.song.clone()).or_else(|| {
             let uri = now.map(|now| &now.uri).unwrap_or(wanted);
             let about = self.known.get(uri);
             Some(Track {
@@ -690,11 +665,10 @@ impl Player<'_> {
             ..track
         });
         let playing = now.is_some_and(|now| !now.paused);
-        let listed = self.song.is_some();
         let can = [
             ("pause", playing),
             ("play", !playing),
-            ("seek", now.is_some()),
+            ("seek", seeks),
             ("set_volume", self.volume.is_some()),
             ("skip_next", listed),
             ("skip_prev", listed),
@@ -756,6 +730,37 @@ fn stand_in(page: &str) -> String {
     page.to_owned()
 }
 
+/// Spotify's player with this in it. Without anything it is what all of them begin with.
+fn player_of(uri: &str) -> String {
+    let mut site = "https://open.spotify.com".to_owned();
+    #[cfg(feature = "screen-check")]
+    if let Ok(stand_in) = std::env::var("KELPLINE_CHECK_SITE") {
+        site = stand_in;
+    }
+    let path = uri
+        .strip_prefix("spotify:")
+        .unwrap_or(uri)
+        .replace(':', "/");
+    site.push_str("/embed/");
+    site + &path
+}
+
+/// A colour written as `#rrggbb`.
+fn rgba(colour: &str) -> (u8, u8, u8, u8) {
+    let part = |from: usize| {
+        let digits = colour.get(from..from + 2);
+        digits
+            .and_then(|d| u8::from_str_radix(d, 16).ok())
+            .unwrap_or(0)
+    };
+    (part(1), part(3), part(5), 255)
+}
+
+/// Free accounts hear advertisements between songs, which come from Spotify's player.
+fn is_ad(uri: &str) -> bool {
+    uri.starts_with("spotify:ad:")
+}
+
 fn real(address: String) -> String {
     #[cfg(feature = "screen-check")]
     if let Ok(site) = std::env::var("KELPLINE_CHECK_SITE") {
@@ -766,20 +771,6 @@ fn real(address: String) -> String {
         return sign_in.replace(&site, "https://open.spotify.com");
     }
     address
-}
-
-fn page() -> Response<std::borrow::Cow<'static, [u8]>> {
-    let mut page = PAGE.to_owned();
-    #[cfg(feature = "screen-check")]
-    if let Ok(stand_in) = std::env::var("KELPLINE_CHECK_EMBED") {
-        page = page.replace("https://open.spotify.com/embed/iframe-api/v1", &stand_in);
-    }
-    #[cfg(not(feature = "screen-check"))]
-    let _ = &mut page;
-    Response::builder()
-        .header("Content-Type", "text/html; charset=utf-8")
-        .body(page.into_bytes().into())
-        .expect("a page like this can always be made")
 }
 
 fn browser_problem(problem: wry::Error) -> String {
@@ -833,10 +824,6 @@ fn is_signed_in(address: &str) -> bool {
     done(WEBSITE)
         || done("https://accounts.spotify.com/") && address.contains("/status")
         || done("https://www.spotify.com/") && address.contains("/account")
-}
-
-fn quoted(text: &str) -> String {
-    serde_json::to_string(text).unwrap_or_else(|_| "\"\"".to_owned())
 }
 
 fn clock_ms() -> f64 {
@@ -918,16 +905,20 @@ mod tests {
     }
 
     #[test]
-    fn the_page_and_its_words_understand_each_other() {
+    fn the_player_and_its_words_are_understood() {
         let word = r#"{"kind":"update","uri":"spotify:track:a","position":1.5,"duration":2,"paused":false,"buffering":false}"#;
-        assert!(matches!(
-            serde_json::from_str(word),
-            Ok(Word::Update { paused: false, .. })
-        ));
-        for kind in ["here", "ready", "started", "update"] {
-            assert!(PAGE.contains(&format!("kind: '{kind}'")), "{kind}");
+        let understood = serde_json::from_str(word);
+        assert!(matches!(understood, Ok(Word::Update { paused: false, .. })));
+        for kind in ["ready", "update"] {
+            assert!(LISTEN.contains(&format!("kind: '{kind}'")), "{kind}");
         }
-        assert_eq!(quoted("a\"</script>"), r#""a\"</script>""#);
+        assert_eq!(
+            player_of("spotify:track:a"),
+            "https://open.spotify.com/embed/track/a"
+        );
+        assert!("https://open.spotify.com/embed/track/a".starts_with(&player_of("")));
+        assert_eq!(rgba("#10ff08"), (16, 255, 8, 255));
+        assert!(is_ad("spotify:ad:x") && !is_ad("spotify:track:ad"));
     }
 
     #[test]

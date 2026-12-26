@@ -462,8 +462,8 @@ if ($Parts -contains 11) {
 }
 if ($Parts -contains 12) {
     # A Free account: a search, a library and a player that need no key, all with
-    # made-up services. The stand-in signs in and presses play as a listener would.
-    $free = @{ KELPLINE_CHECK_API = 'http://127.0.0.1:9/v1/'; KELPLINE_CHECK_OPEN = '{site}'; KELPLINE_CHECK_EMBED = '{site}/embed.js'; KELPLINE_CHECK_SITE = '{site}'; KELPLINE_CHECK_ABOUT = '{site}/oembed'; WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--autoplay-policy=no-user-gesture-required' }
+    # made-up services. The stand-in signs in by itself after a moment.
+    $free = @{ KELPLINE_CHECK_API = 'http://127.0.0.1:9/v1/'; KELPLINE_CHECK_OPEN = '{site}'; KELPLINE_CHECK_SITE = '{site}'; KELPLINE_CHECK_ABOUT = '{site}/oembed'; WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--autoplay-policy=no-user-gesture-required' }
     $mine = @{ soloist = $null; small_player = $true; sound = @{ volume = 70 } }
     # Whether the stand-in's own colour is at a place, which is in the card at first.
     function Get-Shade([string] $shot, [int] $x = 1130, [int] $y = $player) {
@@ -490,7 +490,7 @@ if ($Parts -contains 12) {
         Start-Sleep -Milliseconds 1500; Save-Shot 'free-search'
         Push-Click $song[0] $song[1] 300
         Test-That 'a press on a song puts it in the player' (Test-Asked 'pressed/load-spotify-track-madeOpenSong0')
-        Test-That 'and starts it' (Test-Asked 'pressed/program-starts')
+        Test-That 'and starts it, as a whole song' (Test-Asked 'pressed/starts-whole')
         Start-Sleep -Milliseconds 2500; Save-Shot 'free-plays'
         Test-That 'the volume is as it last was' ((Get-Mixer) -eq 70)
         [KelpWindow]::Key($h, 0x26, $true)
@@ -502,10 +502,11 @@ if ($Parts -contains 12) {
         Test-That 'and goes on' (Test-Asked 'pressed/resume')
         Push-Click $end[0] $end[1] 300
         Test-That 'a song that ends is followed by the next' (Test-Asked '(?s)pressed/seek-19\d.*pressed/load-spotify-track-madeOpenSong1')
+        Test-That 'after an advertisement, which is not taken for a preview' (Test-Asked '(?s)starts-ad.*starts-whole')
         Start-Sleep -Milliseconds 700; [KelpWindow]::Key($h, 0x27, $true)
         Test-That 'the next one is a key away' (Test-Asked 'pressed/load-spotify-track-madeShySong2')
-        Test-That 'a preview is noticed, and the listener starts it' (Test-Asked '(?s)(load-spotify-track-madeShySong2.*){2}listener-starts')
-        Start-Sleep -Milliseconds 700; Save-Shot 'free-by-hand'
+        Test-That 'it starts by itself as well' (Test-Asked '(?s)load-spotify-track-madeShySong2.*starts-whole')
+        Start-Sleep -Milliseconds 700; Save-Shot 'free-next'
 
         Push-Click $tuner[0] $tuner[1] 700; Save-Shot 'free-covered'
         [KelpWindow]::Key($h, 0x1B); Start-Sleep -Milliseconds 600; Save-Shot 'free-back'
@@ -526,7 +527,7 @@ if ($Parts -contains 12) {
         Start-Sleep -Milliseconds 900; Save-Shot 'free-next-time'
         Push-Click $box[0] $box[1] 300; [KelpWindow]::Type($h, 'balcony'); Start-Sleep -Milliseconds 2200
         Push-Click $song[0] $song[1] 300
-        Test-That 'someone who presses a song first is asked to sign in, and then it plays' (Wait-Until { (Read-Log "$WorkDir\requests.log") -match '(?s)GET /login.*pressed/program-starts' } 20000)
+        Test-That 'someone who presses a song first is asked to sign in, and then it plays' (Wait-Until { (Read-Log "$WorkDir\requests.log") -match '(?s)GET /login.*pressed/starts-whole' } 20000)
         Start-Sleep -Milliseconds 1500
         Test-That 'the volume of web views is as it was before' ((Get-Mixer) -eq 100)
         Test-That 'what was heard stays between starts' ((Read-Library).heard.Count -ge 2)
@@ -538,6 +539,17 @@ if ($Parts -contains 12) {
         Test-That 'and so has the album' (Test-Asked 'GET /apple/lookup\?id=200&entity=song')
         Push-Click 90 140 900; Save-Shot 'free-liked'
         Push-Click 90 182 900; Save-Shot 'free-queue'
+        [KelpWindow]::Close($h); [void](Test-Ended 5000); [void](Wait-Until { (Get-Views).Count -eq 0 } 8000)
+        Stop-Checked
+
+        # Kelpline thinks that someone is signed in, but Spotify doesn't know them.
+        Remove-Item "$WorkDir\Kelpline\browser" -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+        $mine.signed_in = $true
+        Start-Checked -Size '1280x800' -OwnPlayer -Settings $mine -Environment $free
+        Start-Sleep -Milliseconds 900; Push-Click $box[0] $box[1] 300; [KelpWindow]::Type($h, 'balcony'); Start-Sleep -Milliseconds 2200
+        Push-Click $song[0] ($song[1] + 228) 300
+        Test-That 'a preview leads to signing in, and then the whole song plays' (Wait-Until { (Read-Log "$WorkDir\requests.log") -match '(?s)starts-preview.*GET /login.*load-spotify-track-madeShySong2.*starts-whole' } 25000)
+        Start-Sleep -Milliseconds 1500; Save-Shot 'free-after-preview'
         [KelpWindow]::Close($h); [void](Test-Ended 5000)
     } finally { Stop-Checked }
 }

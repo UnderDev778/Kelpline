@@ -11,6 +11,7 @@ use kelp_spotify::{
     about::is_playable,
     account,
     api::{Card, Start, Track, id_in},
+    soloist::protocol::Command,
 };
 
 use super::{
@@ -103,6 +104,8 @@ pub(super) struct Small {
     colour: String,
     /// The song that was last noted as heard.
     noted: String,
+    /// What was started last.
+    started: Option<Start>,
     /// What to play once the user has signed in, or doesn't want to.
     pending: Option<Start>,
     /// Whether the user was asked to sign in since Kelpline was opened.
@@ -125,6 +128,7 @@ impl Small {
             in_card: true,
             colour: String::new(),
             noted: String::new(),
+            started: None,
             pending: None,
             asked: false,
             line,
@@ -217,6 +221,7 @@ impl Shell {
                         let message = match heard {
                             Heard::Event(event) => FromPlayer::Event(event),
                             Heard::SignedIn => FromPlayer::SignedIn,
+                            Heard::Preview => FromPlayer::Preview,
                             Heard::Link(address) => FromPlayer::Link(address),
                         };
                         outbox.send_blocking(message).is_ok()
@@ -262,6 +267,7 @@ impl Shell {
             self.small.pending = Some(start.clone());
             return self.sign_in_small(cx);
         }
+        self.small.started = Some(start.clone());
         let (songs, first, context) = match start {
             Start::In { context, track } => {
                 let songs = self.songs_of(context);
@@ -292,6 +298,7 @@ impl Shell {
         }
         self.use_files(false, cx);
         self.small.wanted = true;
+        self.small.started = None;
         self.small.ask(Ask::Open(card.uri.clone()));
         self.keep(card.clone(), cx);
         cx.notify();
@@ -378,6 +385,20 @@ impl Shell {
         cx.notify();
     }
 
+    /// Spotify only gives half a minute to people it doesn't know.
+    pub(super) fn only_preview(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.small.asked, true) {
+            let said =
+                "This is only a preview. Spotify gives whole songs to people who are signed in.";
+            return self.announce(said, cx);
+        }
+        self.tell(Command::Pause);
+        self.settings.signed_in = false;
+        self.save_settings();
+        self.small.pending = self.small.started.clone();
+        self.sign_in_small(cx);
+    }
+
     pub(super) fn signed_in(&mut self, cx: &mut Context<Self>) {
         self.settings.signed_in = true;
         self.save_settings();
@@ -387,7 +408,10 @@ impl Shell {
         }
         match self.small.pending.take() {
             Some(start) => self.start_small(&start, cx),
-            None => self.announce("You're signed in. Press any song to hear it.", cx),
+            None => {
+                self.small.ask(Ask::Again);
+                self.announce("You're signed in.", cx);
+            }
         }
     }
 

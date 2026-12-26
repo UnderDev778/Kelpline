@@ -168,6 +168,8 @@ enum FromPlayer {
     Moved(PathBuf),
     /// Signing in for the small player is done.
     SignedIn,
+    /// It only plays half a minute.
+    Preview,
     /// A link in it, to a page of Spotify's website.
     Link(String),
     /// The small player can't be shown.
@@ -823,6 +825,7 @@ impl Shell {
                 self.painted = None;
             }
             FromPlayer::SignedIn => self.signed_in(cx),
+            FromPlayer::Preview => self.only_preview(cx),
             FromPlayer::Link(address) => cx.open_url(&address),
             FromPlayer::Failed(problem) => {
                 self.now = NowPlaying::default();
