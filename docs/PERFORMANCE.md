@@ -76,8 +76,15 @@ playing, as private memory of all its processes:
 | Without the graphics card | 164 MB, but the processor draws |
 | Graphics in the main process | 171 MB |
 
-With something playing, and with Spotify's website open as well, it is more; that isn't
-measured.
+On the owner's PC on 2026-12-26, in what Task Manager counts, with other windows in front:
+
+| Program | Memory |
+|---|---|
+| Kelpline 0.1.0 from GitHub, with Premium | 2.8 MB |
+| Spotify's Premium player (Soloist), which Task Manager adds to Kelpline | 43 MB |
+| Kelpline with the small player | 1.1 MB |
+| The small player, all eight processes | 36 MB |
+
 
 The part that makes music louder (`kelp-loud`) takes 0.7% of one core inside Windows'
 sound service while the volume is past 100%, and adds 0.25 MB to the program. The owner

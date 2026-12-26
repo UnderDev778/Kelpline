@@ -198,6 +198,11 @@ fn album_card(item: &Item) -> Card {
     }
 }
 
+/// Some names have double spaces in them, or ones that don't let a line break.
+fn tidy(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Apple writes in the name what kind of record it is.
 fn plain_name(name: &str) -> &str {
     let name = name.strip_suffix(" - Single").unwrap_or(name);
@@ -213,7 +218,7 @@ fn track_of(item: &Item, address: Option<String>) -> Track {
     Track {
         playable: address.is_some(),
         uri: address.unwrap_or_else(|| format!("open:missing:{}", item.track_id)),
-        name: item.track_name.clone(),
+        name: tidy(&item.track_name),
         artists: vec![Link {
             name: item.artist_name.clone(),
             uri: (item.artist_id > 0).then(|| format!("open:artist:{}", item.artist_id)),
@@ -789,6 +794,7 @@ mod tests {
         assert_eq!(song.image.as_deref(), Some(image));
         assert!(!track_of(&items[1], None).playable);
         assert_eq!(album_card(&items[1]).name, "High");
+        assert_eq!(tidy("Hai\u{a0} (feat. B) "), "Hai (feat. B)");
     }
 
     #[test]

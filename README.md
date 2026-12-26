@@ -5,10 +5,11 @@ An unofficial, native music player for Windows that also plays your own files.</
 
 ![A playlist in Kelpline](design/shots/playlist.png)
 
-- **Light.** One file of about 30 MB. Kelpline itself uses about 10 MB of memory while music
+- **Light.** One file of about 30 MB. Kelpline itself uses 3 to 10 MB of memory while music
   plays and you do something else, and 20 to 30 while you look around, because it is a real
-  Windows program and not a web page in a browser. Spotify's players come on top: about
-  50 MB with Premium, about 180 for the one that also works with a Free account.
+  Windows program and not a web page in a browser. Spotify's own player comes on top, and
+  Task Manager counts both together: about 45 MB with Premium. The one for Free accounts
+  takes about 35 MB in the background, and up to 180 while you look at it.
 - **Yours.** 25 themes that change the whole app, most of them in the colours of the
   song that is playing, and settings for everything in them.
 - **Complete.** Your own music files, and Spotify with search, playlists, albums, artists,
@@ -41,7 +42,7 @@ Kelpline asks when you first open it, and you can change it at any time.
 | Source | What you need | Memory |
 |---|---|---|
 | **Files on your PC** (MP3, FLAC, M4A, OGG, WAV) | Nothing. Choose the folder. | Lowest |
-| **Spotify, with any account**<br>*New, and still rough* | A Free or a Premium account. Sign in once, inside Kelpline. Search, albums, artists, liked songs, playlists and the queue look and work as with Premium. Spotify's own small player plays, with its ads. | About 180 MB more |
+| **Spotify, with any account** | A Free or a Premium account, and no key or code. Sign in once, inside Kelpline. Search, albums, artists, liked songs, playlists and the queue look and work as with Premium. Spotify's own small player plays whole songs, with its ads for Free accounts. | 35 to 180 MB more |
 | **Spotify, all built in** | Premium, and about five minutes once. Kelpline shows each step and notices what you copy. | Low |
 | **Spotify, through its app** | Spotify's app, with a Free or a Premium account. Kelpline shows the song and controls it. | Spotify's app runs as well |
 

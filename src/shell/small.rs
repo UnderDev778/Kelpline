@@ -254,7 +254,8 @@ impl Shell {
         let shown = || self.songs_shown().find(|s| s.uri == uri).cloned();
         open.or_else(shown).unwrap_or_else(|| Track {
             uri: uri.to_owned(),
-            name: "A song on Spotify".to_owned(),
+            // The player asks Spotify for it.
+            name: String::new(),
             playable: true,
             ..Track::default()
         })

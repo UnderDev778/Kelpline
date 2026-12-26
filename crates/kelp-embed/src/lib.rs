@@ -137,13 +137,16 @@ impl Line {
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Word {
-    Ready,
+    Ready {
+        page: String,
+    },
     /// These two come from the web views and not from the page.
     #[serde(skip)]
     Link(String),
     #[serde(skip)]
     SignedIn,
     Update {
+        page: String,
         uri: Option<String>,
         position: f64,
         duration: f64,
@@ -403,11 +406,20 @@ impl Player<'_> {
         self.wanted = Some(uri);
     }
 
+    /// Whether this page of the player is the one with what belongs in it now.
+    fn is_for(&self, page: &str) -> bool {
+        let wanted = self.wanted.as_deref().map(player_of);
+        wanted.is_some_and(|address| address.ends_with(page))
+    }
+
     fn play(&mut self, song: Option<Track>) -> bool {
         let Some(song) = song else {
             return self.say_state() && self.say_upcoming();
         };
         let uri = song.uri.clone();
+        if song.name.is_empty() {
+            self.look_up(&uri);
+        }
         self.song = Some(song);
         if is_playable(&uri) {
             self.put(uri);
@@ -553,20 +565,23 @@ impl Player<'_> {
     fn hear(&mut self, word: Word) -> bool {
         match word {
             Word::SignedIn => (self.tell)(Heard::SignedIn),
-            Word::Ready => {
-                if std::mem::take(&mut self.starts) {
+            Word::Ready { page } => {
+                if self.is_for(&page) && std::mem::take(&mut self.starts) {
                     self.press("play");
                     self.pressed = Some(clock_ms());
                 }
                 true
             }
             Word::Link(address) => (self.tell)(Heard::Link(address)),
+            // The page of the song before says a last word while the next one loads.
+            Word::Update { page, .. } if !self.is_for(&page) => true,
             Word::Update {
                 uri,
                 position,
                 duration,
                 paused,
                 buffering,
+                ..
             } => {
                 let playing = uri.or_else(|| self.wanted.clone()).unwrap_or_default();
                 // Spotify may play the same song from another record, with another address.
@@ -634,6 +649,18 @@ impl Player<'_> {
         });
     }
 
+    /// Fills in the name and cover of a song that was only known by its address.
+    fn with_name(&self, song: Track) -> Track {
+        match self.known.get(&song.uri).filter(|_| song.name.is_empty()) {
+            Some(about) => Track {
+                name: about.name.clone(),
+                image: about.image.clone(),
+                ..song
+            },
+            None => song,
+        }
+    }
+
     fn say_state(&mut self) -> bool {
         let Some(wanted) = &self.wanted else {
             return true;
@@ -649,7 +676,8 @@ impl Player<'_> {
         });
         let listed = self.song.is_some();
         let seeks = now.is_some() && ad.is_none();
-        let track = ad.or_else(|| self.song.clone()).or_else(|| {
+        let song = self.song.clone().map(|song| self.with_name(song));
+        let track = ad.or(song).or_else(|| {
             let uri = now.map(|now| &now.uri).unwrap_or(wanted);
             let about = self.known.get(uri);
             Some(Track {
@@ -906,7 +934,7 @@ mod tests {
 
     #[test]
     fn the_player_and_its_words_are_understood() {
-        let word = r#"{"kind":"update","uri":"spotify:track:a","position":1.5,"duration":2,"paused":false,"buffering":false}"#;
+        let word = r#"{"kind":"update","page":"/embed/track/a","uri":"spotify:track:a","position":1.5,"duration":2,"paused":false,"buffering":false}"#;
         let understood = serde_json::from_str(word);
         assert!(matches!(understood, Ok(Word::Update { paused: false, .. })));
         for kind in ["ready", "update"] {
