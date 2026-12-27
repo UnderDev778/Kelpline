@@ -10,10 +10,6 @@ use windows::{
         },
         System::{
             Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
-            Diagnostics::ToolHelp::{
-                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
-                TH32CS_SNAPPROCESS,
-            },
             Threading::{
                 OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
                 QueryFullProcessImageNameW,
@@ -81,24 +77,10 @@ fn sessions(whose: Whose) -> Result<Vec<ISimpleAudioVolume>> {
     Ok(found)
 }
 
-/// The program that started this one, if both still run.
+/// The program that started this one.
 fn parent_of(process: u32) -> Option<u32> {
-    // SAFETY: the structure has its size in it, and the list is closed again.
-    unsafe {
-        let list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
-        let mut entry = PROCESSENTRY32W {
-            dwSize: size_of::<PROCESSENTRY32W>() as u32,
-            ..PROCESSENTRY32W::default()
-        };
-        let mut parent = None;
-        let mut more = Process32FirstW(list, &mut entry).is_ok();
-        while more && parent.is_none() {
-            parent = (entry.th32ProcessID == process).then_some(entry.th32ParentProcessID);
-            more = Process32NextW(list, &mut entry).is_ok();
-        }
-        let _ = CloseHandle(list);
-        parent
-    }
+    let all = crate::processes().into_iter();
+    all.into_iter().find(|p| p.id == process).map(|p| p.parent)
 }
 
 fn path_of(process: u32) -> Option<String> {

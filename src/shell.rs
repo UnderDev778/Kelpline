@@ -18,6 +18,7 @@ mod queue;
 mod scroll;
 mod search;
 mod small;
+mod speakers;
 mod stage;
 mod terms;
 mod tuner;
@@ -58,6 +59,7 @@ use kelp_windows::official::{self, Heard};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::{
+    install::{self, Spots},
     media::Media,
     palette::{Fade, Tones},
     pictures::{self, Pictures},
@@ -79,6 +81,7 @@ use playback::{Sleep, voice_of};
 use scroll::Scroll;
 use search::Search;
 use small::Small;
+use speakers::Speakers;
 pub use stage::Stage;
 use tuner::Tuner;
 use view::{Measured, Panes, Slides, cover_of};
@@ -166,6 +169,8 @@ enum FromPlayer {
     Event(Event),
     /// The player is in another place now.
     Moved(PathBuf),
+    /// What another device plays.
+    Elsewhere(Event),
     /// Signing in for the small player is done.
     SignedIn,
     /// It only plays half a minute.
@@ -200,6 +205,7 @@ pub struct Shell {
     /// The options Soloist was started with.
     voice: Voice,
     small: Small,
+    speakers: Speakers,
     /// Whether Kelpline is closing.
     ending: bool,
     /// Kelpline's window, as Windows knows it.
@@ -244,6 +250,8 @@ pub struct Shell {
     assist: Option<Assist>,
     /// Whether the program that runs is the one in the Start menu.
     installed: bool,
+    /// Where Kelpline is to be opened from, as chosen in the welcome or the settings.
+    spots: Spots,
 
     colours: Fade,
     tones: Tones,
@@ -363,6 +371,7 @@ impl Shell {
             outdated: false,
             renewed: false,
             small: Small::default(),
+            speakers: Speakers::default(),
             ending: false,
             handle: None,
             known: None,
@@ -389,7 +398,11 @@ impl Shell {
             welcome: None,
             auto: None,
             assist: None,
-            installed: crate::install::is_installed(),
+            installed: install::spots().any(),
+            spots: match install::spots() {
+                now if now.any() => now,
+                _ => Spots::USUAL,
+            },
             colours: Fade::new(palette),
             tones,
             painted: None,
@@ -810,6 +823,8 @@ impl Shell {
                 }
                 self.wait_for_link(cx);
             }
+            FromPlayer::Elsewhere(event) => self.now.apply(event),
+            FromPlayer::Event(event) if !self.is_from_here(&event) => {}
             FromPlayer::Event(event) => {
                 let event = self.recognise(event);
                 self.now.apply(event);
@@ -1063,13 +1078,24 @@ impl Shell {
             return;
         }
         self.starting = true;
+        let there = self
+            .speakers
+            .elsewhere
+            .as_ref()
+            .map(|there| there.id.clone());
+        self.speakers.look_soon();
         cx.spawn(async move |this, cx| {
             let mut tries = if patient { DEVICE_TRIES } else { USUAL_TRIES };
             let result = loop {
-                let (client, start) = (client.clone(), start.clone());
+                let (client, start, there) = (client.clone(), start.clone(), there.clone());
                 let result = cx
                     .background_spawn(async move {
-                        let result = client.start(DEVICE_NAME, &start, from_ms);
+                        let result = match (&there, client.account()) {
+                            (Some(there), Some(account)) => {
+                                account.start_there(there, &start, from_ms)
+                            }
+                            _ => client.start(DEVICE_NAME, &start, from_ms),
+                        };
                         if let Err(problem) = &result {
                             let said = client.last_refusal().unwrap_or_default();
                             jot(&format!("starting a song: {problem} {said}"));
@@ -1180,6 +1206,7 @@ impl Shell {
         self.load_profile(cx);
         self.load_home(cx);
         self.resume_if_ready(cx);
+        self.find_elsewhere(cx);
         if let Some(uri) = self.now.item().map(|i| i.uri.clone()) {
             self.look_up_like(uri, cx);
         }

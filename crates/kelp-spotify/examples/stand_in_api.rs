@@ -10,7 +10,10 @@ use std::{
     io::{BufRead, BufReader, Cursor, Read, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
 };
 
@@ -331,6 +334,10 @@ fn made(rest: &str) -> Option<(usize, &str)> {
     Some((name.strip_prefix("made")?.parse().ok()?, more))
 }
 
+/// The device that the music was moved to, unless it is Kelpline's own.
+static PLACE: Mutex<Option<String>> = Mutex::new(None);
+static PAUSED: AtomicBool = AtomicBool::new(false);
+
 fn answer(port: u16, url: &Url) -> Option<Value> {
     let text = |name: &str| {
         url.query_pairs()
@@ -423,9 +430,28 @@ fn answer(port: u16, url: &Url) -> Option<Value> {
             json!([number.is_ok_and(|n| n % 3 == 0)])
         }
         "me/player/devices" => json!({"devices": [
-            {"id": "elsewhere", "name": "Test Phone", "is_active": true},
-            {"id": "standin", "name": "Kelpline", "is_active": false}
+            {"id": "elsewhere", "name": "Alex's phone", "type": "Smartphone", "is_active": true},
+            {"id": "television", "name": "Living room", "type": "TV", "is_active": false},
+            {"id": "standin", "name": "Kelpline", "type": "Computer", "is_active": false}
         ]}),
+        "me/player" => {
+            let there = PLACE.lock().expect("the place is usable").clone()?;
+            let name = if there == "television" {
+                "Living room"
+            } else {
+                "Alex's phone"
+            };
+            let kind = if there == "television" {
+                "TV"
+            } else {
+                "Smartphone"
+            };
+            json!({
+                "device": {"id": there, "name": name, "type": kind, "volume_percent": 35},
+                "is_playing": !PAUSED.load(Ordering::Relaxed), "progress_ms": 42_000, "shuffle_state": false,
+                "repeat_state": "off", "context": {"uri": "spotify:playlist:made2"}, "item": track(port, 8)
+            })
+        }
         "search" if text("q").starts_with("artist:") => json!({
             "tracks": {"total": 10, "items": (1..=10).map(|n| track(port, n)).collect::<Vec<_>>()}
         }),
@@ -508,6 +534,17 @@ fn serve(mut stream: TcpStream, port: u16, dir: &Path, log: &Mutex<File>) -> std
         ("200 OK", "text/html", page.as_bytes().to_vec())
     } else if method != "GET" {
         let refused = sent.contains("spotify:playlist:made3");
+        match (url.path(), serde_json::from_str::<Value>(&sent)) {
+            ("/v1/me/player", Ok(moved)) => {
+                let to = moved["device_ids"][0]
+                    .as_str()
+                    .filter(|id| *id != "standin");
+                *PLACE.lock().expect("the place is usable") = to.map(str::to_owned);
+                PAUSED.store(false, Ordering::Relaxed);
+            }
+            ("/v1/me/player/pause", _) => PAUSED.store(true, Ordering::Relaxed),
+            _ => {}
+        }
         if url.path() == "/v1/me/playlists" {
             let mut made = card(port, "playlist", 1);
             made["uri"] = json!("spotify:playlist:made90");

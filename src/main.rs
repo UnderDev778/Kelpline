@@ -91,6 +91,7 @@ fn main() {
         return;
     }
     let requested = window_size(std::env::args());
+    let with_windows = std::env::args().any(|a| a == install::WITH_WINDOWS);
     gpui_platform::application()
         .with_assets(assets::Assets)
         .run(move |cx: &mut App| {
@@ -120,7 +121,7 @@ fn main() {
                     app_id: Some("Kelpline".into()),
                     ..Default::default()
                 },
-                |window, cx| {
+                move |window, cx| {
                     // The mini player doesn't keep Kelpline open by itself.
                     let main = window.window_handle().window_id();
                     cx.on_window_closed(move |cx, closed| {
@@ -129,11 +130,17 @@ fn main() {
                         }
                     })
                     .detach();
+                    if with_windows {
+                        // Nobody asked for it just now.
+                        window.minimize_window();
+                    }
                     cx.new(|cx| shell::Stage::new(window, cx))
                 },
             )
             .detach_and_log_err(cx);
-            cx.activate(true);
+            if !with_windows {
+                cx.activate(true);
+            }
         });
 }
 

@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     assets::icon,
-    install,
+    install::{self, Spots},
     settings::{Look, Skin},
     shape::px,
     theme::Theme,
@@ -25,7 +25,7 @@ const STEPS: [&str; 4] = [
     "Dark or light, as your Windows is",
     "Music on this PC",
     "Spotify",
-    "A place in the Start menu",
+    "A place on this PC",
 ];
 
 #[derive(Default)]
@@ -68,6 +68,17 @@ pub(super) fn usual_folders() -> Vec<PathBuf> {
         .collect()
 }
 
+/// Where Kelpline is now, in words.
+fn said_of(spots: Spots) -> &'static str {
+    match (spots.menu, spots.desktop) {
+        (true, true) => "Kelpline is in the Start menu and on the desktop.",
+        (true, false) => "Kelpline is in the Start menu.",
+        (false, true) => "Kelpline is on the desktop.",
+        (false, false) if spots.with_windows => "Kelpline opens with Windows.",
+        (false, false) => "Kelpline stays the file you opened.",
+    }
+}
+
 impl Shell {
     pub(super) fn set_up_for_me(&mut self, cx: &mut Context<Self>) {
         self.welcome = Some(Step::Auto);
@@ -91,11 +102,13 @@ impl Shell {
             cx.background_executor().timer(PACE).await;
             this.update(cx, |this, cx| this.take_spotify(cx)).ok()?;
             cx.background_executor().timer(PACE).await;
-            let menu = cx.background_spawn(async { install::install() }).await;
+            let wanted = this.read_with(cx, |this, _| this.spots).ok()?;
+            let menu = cx.background_spawn(async move { install::install(wanted) });
+            let menu = menu.await;
             this.update(cx, |this, cx| {
-                this.installed = menu.is_ok();
+                this.installed = menu.is_ok() && wanted.any();
                 match menu {
-                    Ok(()) => this.step_done("Kelpline is in the Start menu.", true, cx),
+                    Ok(()) => this.step_done(said_of(wanted), true, cx),
                     Err(problem) => this.step_done(problem, false, cx),
                 }
             })

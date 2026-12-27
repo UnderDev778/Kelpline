@@ -31,6 +31,8 @@ enum About {
     Card(Card),
     /// Whoever is signed in.
     You,
+    /// The devices to play on.
+    Speakers,
 }
 
 #[derive(Clone)]
@@ -108,6 +110,16 @@ impl Shell {
         self.menu = Some(Menu {
             at,
             about: About::You,
+            liked: None,
+            page: Page::Main,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn open_speaker_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.menu = Some(Menu {
+            at,
+            about: About::Speakers,
             liked: None,
             page: Page::Main,
         });
@@ -329,6 +341,7 @@ impl Shell {
             }
             About::Card(card) => self.card_items(card, t, cx),
             About::You => self.profile_items(t, cx),
+            About::Speakers => self.speaker_items(t, cx),
         };
         let list = div()
             .id("menu")
@@ -339,7 +352,10 @@ impl Shell {
             .flex_col()
             .children(items);
         let sheet = overlay(t)
-            .w(px(270.0))
+            .w(px(match menu.about {
+                About::Speakers => 320.0,
+                _ => 270.0,
+            }))
             .rounded(corner(16.0))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.close_menu(cx);

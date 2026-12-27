@@ -309,22 +309,65 @@ impl Shell {
         ]
     }
 
-    fn install(&mut self, cx: &mut Context<Self>) {
+    /// Puts Kelpline where it is wanted on this PC.
+    pub(super) fn install(&mut self, cx: &mut Context<Self>) {
+        let wanted = self.spots;
         cx.spawn(async move |this, cx| {
-            let done = cx.background_spawn(async { crate::install::install() }).await;
+            let done = cx.background_spawn(async move { crate::install::install(wanted) });
+            let done = done.await;
             this.update(cx, |this, cx| {
-                this.installed = done.is_ok();
+                this.installed = done.is_ok() && wanted.any();
                 match done {
-                    Ok(()) => this.announce(
-                        "Kelpline is in the Start menu. You can delete the file you opened it from.",
-                        cx,
-                    ),
+                    Ok(()) if wanted.any() => {
+                        this.announce("Done. You can delete the file you downloaded.", cx)
+                    }
+                    Ok(()) => this.announce("Done.", cx),
                     Err(problem) => this.announce(problem, cx),
                 }
             })
             .ok();
         })
         .detach();
+    }
+
+    /// The places that Kelpline can be opened from, each to be ticked. `at_once` is for
+    /// the settings, while the welcome waits until its end.
+    pub(super) fn spot_pills(&self, at_once: bool, t: Theme, cx: &Context<Self>) -> Div {
+        let shown = !at_once || self.installed;
+        let spots = [
+            ("Start menu", self.spots.menu),
+            ("Desktop", self.spots.desktop),
+            ("With Windows", self.spots.with_windows),
+        ];
+        let pills = spots.into_iter().enumerate().map(|(i, (name, on))| {
+            let on = on && shown;
+            let mark = if on { icon::check } else { icon::add };
+            let color = if on { t.on_signal } else { t.muted };
+            pill(("spot", i), name, on, t)
+                .gap(px(7.0))
+                .child(glyph(mark, 15.0, color))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !shown {
+                        // Nothing is ticked yet, so this one is the only one.
+                        this.spots = crate::install::Spots {
+                            menu: false,
+                            desktop: false,
+                            with_windows: false,
+                        };
+                    }
+                    let spot = match i {
+                        0 => &mut this.spots.menu,
+                        1 => &mut this.spots.desktop,
+                        _ => &mut this.spots.with_windows,
+                    };
+                    *spot = !on;
+                    if at_once {
+                        this.install(cx);
+                    }
+                    cx.notify();
+                }))
+        });
+        div().flex().flex_wrap().gap(px(6.0)).children(pills)
     }
 
     fn everyday_options(&self, t: Theme, cx: &Context<Self>) -> Vec<Div> {
@@ -444,20 +487,12 @@ impl Shell {
                     t,
                 ))
                 .child(setting(
-                    "Start menu",
+                    "Open Kelpline from",
                     match self.installed {
-                        true => "Kelpline is there. To remove it, use Apps in Windows' settings.",
-                        false => "Copies Kelpline to your programs folder. Until then it runs from wherever the file is.",
+                        true => "With Windows opens it minimised when you turn on the PC. To remove Kelpline, use Apps in Windows' settings.",
+                        false => "It runs from the file you opened. Choose one, and Kelpline is copied to your programs folder.",
                     },
-                    div().when(!self.installed, |d| {
-                        d.child(button(
-                            "install",
-                            "Add to the Start menu",
-                            false,
-                            t,
-                            cx.listener(|this, _, _, cx| this.install(cx)),
-                        ))
-                    }),
+                    self.spot_pills(true, t, cx),
                     t,
                 ))
                     .child(setting(

@@ -11,12 +11,13 @@ param(
     # player up with one press, and renewing it; 7 the profile; 8 playing through
     # Spotify's own app, for which a stand-in is built from kelp-windows; 9 the Start menu;
     # 10 the welcome and music files; 11 Kelpline setting itself up.
-    [int[]] $Parts = @(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
+    [int[]] $Parts = @(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14)
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\common.ps1"
 # Where the button for the Start menu is.
-$install = 860, 661
+$install = 700, 661; $withWindows = 585, 495
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 # Where the first page has the terms and the way without Premium.
 $own = 880, 495; $through = 885, 600; $terms = 895, 812
 # Where things are in the welcome.
@@ -40,7 +41,7 @@ function Push-Menu([int] $down) {
     Push-Click 560 (315 + $down) 500
 }
 # In the middle of what the small player's pages have to press.
-$leave = 862, 350; $signIn = 362, 199; $artist = 1022, 390; $album = 1040, 410; $box = 340, 38; $song = 560, 330; $end = 1185, 712; $player = 560; $tuner = 1001, 752; $card = 1077, 752
+$speakers = 1115, 752; $here = 1000, 560; $phone = 1000, 620; $leave = 862, 350; $signIn = 362, 199; $artist = 1022, 390; $album = 1040, 410; $box = 340, 38; $song = 560, 330; $end = 1185, 712; $player = 560; $tuner = 1001, 752; $card = 1077, 752
 $boosted = @{ Size = '1280x1000'; Settings = @{ sound = @{ most = 200 } }; Environment = @{ KELPLINE_CHECK_BOOST = $boost } }
 
 if ($Parts -contains 1) {
@@ -363,6 +364,7 @@ if ($Parts -contains 9) {
     try {
         Remove-Item "$WorkDir\Programs", "$WorkDir\roaming" -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
         $env:APPDATA = "$WorkDir\roaming"
+        $realDesk = $env:USERPROFILE; $env:USERPROFILE = "$WorkDir\home"
         Start-Checked -Size '1280x1000'
         [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 500
         Push-Click 484 172 900; Push-Wheel 60 600 500; Save-Shot 'everyday'
@@ -377,16 +379,17 @@ if ($Parts -contains 9) {
         $gone = Start-Process $there -ArgumentList '--uninstall' -PassThru -Wait
         Test-That 'Windows can remove it again' ($gone.ExitCode -eq 0 -and -not (Test-Path $there) -and -not (Test-Path $link) -and -not (Test-Path $entry))
     } finally {
-        Stop-Checked; $env:APPDATA = $realMenu
+        Stop-Checked; $env:APPDATA = $realMenu; $env:USERPROFILE = $realDesk
         Remove-Item $entry -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
     }
 }
 if ($Parts -contains 10) {
     # The first start of someone with a few music files and nothing else. No sound is made.
-    $realHome = $env:USERPROFILE
+    $realHome = $env:USERPROFILE; $realMenu = $env:APPDATA
+    $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KelplineCheck'
     try {
         $music = "$WorkDir\home\Music"
-        Remove-Item "$WorkDir\home", "$WorkDir\Kelpline\files.json" -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+        Remove-Item "$WorkDir\roaming", "$WorkDir\Programs", "$WorkDir\home", "$WorkDir\Kelpline\files.json" -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Force "$music\Tides", "$music\Loose" | Out-Null
         $n = 0
         foreach ($name in 'Tides\Low Balcony - Paper Lanterns', 'Tides\Low Balcony - Second Bus Home', 'Tides\Low Balcony - Static Garden', 'Loose\June Okafor - Orange Hours', 'Loose\Glass Tram - Long Distance') {
@@ -398,9 +401,10 @@ if ($Parts -contains 10) {
         $b = New-Object Drawing.Bitmap 300, 300; $g = [Drawing.Graphics]::FromImage($b)
         $g.Clear([Drawing.Color]::White); $g.FillRectangle((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(215, 40, 50))), 0, 90, 300, 120); $g.Dispose()
         $b.Save("$music\Tides\cover.png"); $b.Dispose()
-        $env:USERPROFILE = "$WorkDir\home"
+        $env:USERPROFILE = "$WorkDir\home"; $env:APPDATA = "$WorkDir\roaming"
         Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ soloist = $null; welcomed = $false } -Environment @{ KELPLINE_CHECK_API = 'http://127.0.0.1:9/v1/'; KELPLINE_CHECK_SILENT = '1' }
         Start-Sleep -Milliseconds 600; Save-Shot 'hello'
+        Push-Click $withWindows[0] $withWindows[1] 400; Save-Shot 'hello-ticked'
         Push-Click $next[0] $next[1] 900; Save-Shot 'pick-dark'
         Push-Click $light[0] $light[1] 900; Save-Shot 'pick-light'
         Test-That 'light is one press away' (Test-Saved { param($s) $s.look.mode -eq 'light' })
@@ -411,6 +415,7 @@ if ($Parts -contains 10) {
         Push-Click $next[0] $next[1] 900; Save-Shot 'sources'
         Push-Click $folder[0] $folder[1] 1600; Save-Shot 'files'
         Test-That 'the music folder is taken in' (Test-Saved { param($s) $s.welcomed -and $s.music.Count -eq 1 })
+        Test-That 'Kelpline is in the Start menu, on the desktop and opens with Windows' ((Wait-Until { Test-Path "$WorkDir\roaming\Microsoft\Windows\Start Menu\Programs\Kelpline.lnk" }) -and (Wait-Until { Test-Path "$WorkDir\home\Desktop\Kelpline.lnk" }) -and (Get-ItemProperty $run).KelplineCheck -like '*Kelpline.exe" --with-windows')
         Push-Click 560 370 1500; Save-Shot 'file-plays'
         Test-That 'a file plays, and is there again next time' (Test-Saved { param($s) $s.last.track -like 'file:song:*' })
         [KelpWindow]::Key($h, 0x27, $true); Start-Sleep -Milliseconds 700
@@ -420,12 +425,15 @@ if ($Parts -contains 10) {
         $kept = Read-Settings; Stop-Checked
 
         # The next time, the welcome stays away and the song is picked up.
-        $env:USERPROFILE = "$WorkDir\home"
+        $env:USERPROFILE = "$WorkDir\home"; $env:APPDATA = "$WorkDir\roaming"
         Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ soloist = $null; welcomed = $true; music = @($music); last = $kept.last } -Environment @{ KELPLINE_CHECK_API = 'http://127.0.0.1:9/v1/'; KELPLINE_CHECK_SILENT = '1' }
         Start-Sleep -Milliseconds 1200; [KelpWindow]::Key($h, 0x20); Start-Sleep -Milliseconds 900; Save-Shot 'next-time'
         Test-That 'the welcome shows only once' ((Compare-Lit 'hello' 'next-time') -gt 1000)
         [KelpWindow]::Close($h); [void](Test-Ended 5000)
-    } finally { Stop-Checked; $env:USERPROFILE = $realHome }
+    } finally {
+        Stop-Checked; $env:USERPROFILE = $realHome; $env:APPDATA = $realMenu
+        Remove-Item $entry -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue; Remove-ItemProperty $run KelplineCheck -ErrorAction SilentlyContinue
+    }
 }
 if ($Parts -contains 11) {
     # One press on the first page does all of it, in folders of its own.
@@ -448,7 +456,7 @@ if ($Parts -contains 11) {
             Push-Click $press[0] $press[1] 1500; Save-Shot "auto-half-$has"
             Start-Sleep -Milliseconds 3500; Save-Shot "auto-done-$has"
             Test-That "it finds the music by itself (Spotify's app: $has)" (Test-Saved { param($s) $s.music.Count -eq 2 -and $s.small_player -and -not $s.through_app })
-            Test-That 'and is in the Start menu' (Wait-Until { Test-Path $link })
+            Test-That 'and is in the Start menu and on the desktop' ((Wait-Until { Test-Path $link }) -and (Test-Path "$WorkDir\home\Desktop\Kelpline.lnk"))
             Push-Click $listen[0] $listen[1] 1500; Save-Shot "auto-end-$has"
             Test-That 'then it is ready to play' (Test-Saved { param($s) $s.welcomed })
             [KelpWindow]::Close($h); Test-That 'closing ends everything' (Test-Ended 5000)
@@ -569,6 +577,31 @@ if ($Parts -contains 13) {
         Test-That 'and songs still play' (Test-Told '"command":"play".*madeOpenSong0|madeOpenSong0.*"command":"play"')
         Test-That 'followed by the next ones' (Test-Told 'add_to_queue.*madeOpenSong1|madeOpenSong1.*add_to_queue')
         [KelpWindow]::Key($h, 0x24, $false); Push-Click 140 106 900; Save-Shot 'account-home'
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+    } finally { Stop-Checked }
+}
+if ($Parts -contains 14) {
+    # The music moves to a phone, is steered there, and comes back.
+    try {
+        Start-Checked -Size '1280x800' -Settings @{ linked = $true }
+        Start-Sleep -Milliseconds 900; Save-Shot 'speakers-before'
+        Push-Click $speakers[0] $speakers[1] 1300; Save-Shot 'speakers-open'
+        Test-That 'Spotify is asked for the devices' (Test-Asked 'GET /v1/me/player/devices')
+        Push-Click $phone[0] $phone[1] 300
+        Test-That 'the music moves to the phone and goes on' (Test-Asked 'PUT /v1/me/player \{"device_ids":\["elsewhere"\],"play":true\}')
+        Test-That 'what plays there is followed' (Test-Asked '(?m)GET /v1/me/player $')
+        Start-Sleep -Milliseconds 2200; Save-Shot 'speakers-phone'
+        [KelpWindow]::Key($h, 0x20)
+        Test-That 'pausing reaches the phone' (Test-Asked 'PUT /v1/me/player/pause\?device_id=elsewhere')
+        Start-Sleep -Milliseconds 2600; [KelpWindow]::Key($h, 0x27, $true)
+        Test-That 'and so does the next song' (Test-Asked 'POST /v1/me/player/next\?device_id=elsewhere')
+        Test-That 'the player on this PC hears none of it' ((Read-Log "$data\commands.log") -notmatch '"skip_next"')
+        Push-Click $speakers[0] $speakers[1] 1300; Save-Shot 'speakers-again'
+        Push-Click $here[0] $here[1] 300
+        Test-That 'and back on this PC' (Test-Asked 'PUT /v1/me/player \{"device_ids":\["standin"\]')
+        Start-Sleep -Milliseconds 1200; Save-Shot 'speakers-back'
+        [KelpWindow]::Key($h, 0x20)
+        Test-That 'where Kelpline is in charge again' (Test-Told '"command":"(pause|play)"')
         [KelpWindow]::Close($h); [void](Test-Ended 5000)
     } finally { Stop-Checked }
 }

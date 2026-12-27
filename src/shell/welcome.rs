@@ -100,6 +100,11 @@ impl Shell {
     }
 
     pub(super) fn end_welcome(&mut self, cx: &mut Context<Self>) {
+        // Kelpline has done this already if it set itself up.
+        let first = self.welcome.is_some() && !self.settings.welcomed;
+        if first && !self.installed && self.spots.any() {
+            self.install(cx);
+        }
         self.welcome = None;
         self.settings.welcomed = true;
         self.painted = Some(String::new());
@@ -211,6 +216,15 @@ impl Shell {
                     t,
                     cx.listener(|this, _, _, cx| this.set_up_for_me(cx)),
                 )),
+            )
+            .child(
+                div()
+                    .mt(px(16.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(14.0))
+                    .child(label("Open it later from", t.muted))
+                    .child(self.spot_pills(false, t, cx)),
             )
     }
 

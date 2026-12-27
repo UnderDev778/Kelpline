@@ -271,7 +271,7 @@ impl Shell {
         } else {
             100
         };
-        let shaping = if self.now.is_playing() {
+        let shaping = if self.now.is_playing() && self.speakers.elsewhere.is_none() {
             Shaping {
                 decibels: decibels(boost),
                 bands: sound.equaliser.then_some(sound.bands),

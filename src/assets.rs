@@ -31,6 +31,11 @@ icons! {
     home = r#"<path d="M3.5 9.5L10 4l6.5 5.5M5.5 8.5V16h3.2v-4.2h2.6V16h3.2V8.5"/>"#;
     fold = r#"<path d="M3.5 4.5h13v11h-13zM8 4.5v11M13.5 8l-2 2 2 2"/>"#;
     unfold = r#"<path d="M3.5 4.5h13v11h-13zM8 4.5v11M11.5 8l2 2-2 2"/>"#;
+    devices = r#"<path d="M3 4.5h9.5v7H3zM2 14.5h8M13 8.5h4v8h-4zM15 14.2v.1"/>"#;
+    computer = r#"<path d="M3 4.5h14v9H3zM7.5 16.5h5M10 13.5v3"/>"#;
+    phone = r#"<path d="M6 3h8v14H6zM9.5 14.8h1"/>"#;
+    television = r#"<path d="M2.5 5.5h15v9.5h-15zM6.5 17.5h7M7 2.5l3 3 3-3"/>"#;
+    loudspeaker = r#"<path d="M5 2.5h10v15H5zM10 9.3a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4zM10 5.6v.1"/>"#;
     card = r#"<path d="M3.5 4.5h13v11h-13zM11.5 4.5v11M13.7 8h.6M13.7 11h.6"/>"#;
     speaker = r#"<path d="M3.5 8v4h2.7l4 3.3V4.7L6.2 8zM13 7.6a3.6 3.6 0 0 1 0 4.8M15.2 5.4a6.6 6.6 0 0 1 0 9.2"/>"#;
     muted = r#"<path d="M3.5 8v4h2.7l4 3.3V4.7L6.2 8zM13.5 8.2l3.6 3.6M17.1 8.2l-3.6 3.6"/>"#;

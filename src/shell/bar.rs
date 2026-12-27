@@ -10,6 +10,7 @@ use kelp_spotify::soloist::protocol::{Command, RepeatMode};
 use super::{
     Link, SPOTIFY_APP, Shell,
     browse::{Place, tip, two_lines},
+    speakers::picture_of,
     view::{Measured, artists_of, button, glyph, label, title_of},
 };
 use crate::{
@@ -425,14 +426,30 @@ impl Shell {
             Self::control("mute", path, about, 36.0, true, false, t)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))
         });
+        let there = self.speakers.elsewhere.as_ref();
+        let speakers = Self::control(
+            "speakers",
+            there.map_or(icon::devices, |there| picture_of(there.kind)),
+            "Play on another device",
+            36.0,
+            true,
+            there.is_some(),
+            t,
+        )
+        .on_click(cx.listener(|this, e: &ClickEvent, _, cx| this.open_speakers(e.position(), cx)));
+        let speakers = self.has_speakers().then_some(speakers);
         let shown = self.settings.look.card != Card::Hidden;
         let card = Self::control("card", icon::card, "Now playing card", 36.0, true, shown, t)
             .on_click(cx.listener(|this, _, _, cx| this.toggle_card(cx)));
-        let quality = now
-            .quality()
+        let place = there.map(|there| format!("On {}", there.name));
+        let place_color = if there.is_some() { t.signal } else { t.muted };
+        let quality = place
+            .or_else(|| now.quality())
             .filter(|_| width >= QUALITY_FROM && now.item().is_some())
             .map(|quality| {
-                label(quality, t.muted)
+                label(quality, place_color)
+                    .max_w(px(180.0))
+                    .truncate()
                     .flex_none()
                     .px(px(8.0))
                     .border_1()
@@ -463,6 +480,7 @@ impl Shell {
             .when(width >= TUNER_FROM, |row| row.child(tuner))
             .when(width >= QUEUE_FROM, |row| row.child(queue))
             .when(width >= CARD_FROM, |row| row.child(card))
+            .children(speakers.filter(|_| width >= HEART_FROM))
             .children(speaker)
             .children(level.map(|level| self.volume(level, t, cx)));
         div()

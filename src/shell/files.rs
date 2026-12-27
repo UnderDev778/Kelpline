@@ -296,6 +296,9 @@ impl Shell {
 
     /// Hands something to whatever plays Spotify, also while files are on.
     pub(super) fn tell_spotify(&self, command: Command) {
+        if self.steer(&command) {
+            return;
+        }
         // A failed send means the player ended, which reports itself.
         if let Link::On { commands, .. } = &self.link {
             let _ = commands.send(command);

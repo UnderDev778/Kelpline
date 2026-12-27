@@ -2,7 +2,7 @@
 
 use std::{
     sync::{Mutex, PoisonError},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -11,8 +11,12 @@ use url::Url;
 
 use crate::{
     auth::{self, AuthError, ClientId, Secret, Session, TokenStore},
-    soloist::protocol::{
-        Cover, Decorations, Entity, Identity, PlaybackInfo, Related, VisualIdentity,
+    soloist::{
+        client::DEVICE_NAME,
+        protocol::{
+            Command, Cover, Decorations, Entity, Identity, Options, PlaybackInfo, PlaybackState,
+            Position, Related, RepeatMode, Status, VisualIdentity,
+        },
     },
 };
 
@@ -271,6 +275,52 @@ impl Start {
         body
     }
 }
+
+/// A device that Spotify can play on.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Speaker {
+    pub id: String,
+    pub name: String,
+    pub kind: SpeakerKind,
+    /// Whether it is Kelpline on this PC.
+    pub own: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SpeakerKind {
+    Computer,
+    Phone,
+    Television,
+    Speaker,
+    #[default]
+    Other,
+}
+
+impl SpeakerKind {
+    /// Spotify's own words for them.
+    fn of(name: &str) -> Self {
+        match name.to_ascii_lowercase().as_str() {
+            "computer" => Self::Computer,
+            "smartphone" | "tablet" => Self::Phone,
+            "tv" | "stb" | "castvideo" | "gameconsole" => Self::Television,
+            "speaker" | "avr" | "audiodongle" | "castaudio" => Self::Speaker,
+            _ => Self::Other,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Computer => "Computer",
+            Self::Phone => "Phone or tablet",
+            Self::Television => "Television",
+            Self::Speaker => "Speaker",
+            Self::Other => "Device",
+        }
+    }
+}
+
+/// What plays on another device, in the words of Kelpline's own player.
+pub type Elsewhere = (Speaker, PlaybackState);
 
 /// What a request does. Only `Get` leaves everything as it was.
 #[derive(Clone, Copy)]
@@ -596,6 +646,84 @@ impl Client {
         })
     }
 
+    /// The same on a device whose ID is known.
+    pub fn start_there(&self, id: &str, start: &Start, from_ms: u64) -> Result<(), ApiError> {
+        self.start_on(id, start, from_ms)
+    }
+
+    /// Everything that Spotify can play on now.
+    pub fn speakers(&self) -> Result<Vec<Speaker>, ApiError> {
+        let reply: Devices = self.get("me/player/devices", &[])?;
+        let usable = reply.devices.into_iter().filter(|d| !d.is_restricted);
+        Ok(usable.filter_map(Device::into_speaker).collect())
+    }
+
+    /// Goes on with the music on this device.
+    pub fn move_to(&self, id: &str, play: bool) -> Result<(), ApiError> {
+        let body = json!({"device_ids": [id], "play": play});
+        self.request("me/player", &[], Ask::Put(Some(&body)))
+            .map(drop)
+            .map_err(play_refused)
+    }
+
+    /// What plays, and on which device. `None` when nothing does.
+    pub fn elsewhere(&self) -> Result<Option<Elsewhere>, ApiError> {
+        let reply = self.request("me/player", &[], Ask::Get)?;
+        if reply.trim().is_empty() {
+            return Ok(None);
+        }
+        let reply: Playing = serde_json::from_str(&reply).map_err(|_| ApiError::BadReply)?;
+        Ok(reply.into_elsewhere())
+    }
+
+    /// Gives another device one of the commands of Kelpline's own player.
+    pub fn steer(&self, id: &str, command: &Command) -> Result<(), ApiError> {
+        let nothing = json!({});
+        let (post, put) = (Ask::Post(&nothing), Ask::Put(None));
+        let on = |state: bool| if state { "true" } else { "false" }.to_owned();
+        let (path, more, ask) = match command {
+            Command::Play { uri: None } => ("play", None, put),
+            Command::Pause => ("pause", None, put),
+            Command::SkipNext => ("next", None, post),
+            Command::SkipPrev => ("previous", None, post),
+            Command::Seek { position_ms } => {
+                ("seek", Some(("position_ms", position_ms.to_string())), put)
+            }
+            Command::SetVolume { volume } => {
+                let volume = volume.percent().to_string();
+                ("volume", Some(("volume_percent", volume)), put)
+            }
+            Command::SetShuffle { enabled } => ("shuffle", Some(("state", on(*enabled))), put),
+            Command::SetRepeatTrack { enabled: true } => {
+                ("repeat", Some(("state", "track".to_owned())), put)
+            }
+            Command::SetRepeatContext { enabled: true } => {
+                ("repeat", Some(("state", "context".to_owned())), put)
+            }
+            Command::SetRepeatTrack { .. } | Command::SetRepeatContext { .. } => {
+                ("repeat", Some(("state", "off".to_owned())), put)
+            }
+            Command::AddToQueue { uri } => ("queue", Some(("uri", uri.clone())), post),
+            Command::Play { uri: Some(uri) } => {
+                let start = match id_in(uri, "track") {
+                    Some(_) => json!({"uris": [uri]}),
+                    None => json!({"context_uri": uri}),
+                };
+                let query = [("device_id", id)];
+                let ask = Ask::Put(Some(&start));
+                return self.request("me/player/play", &query, ask).map(drop);
+            }
+            _ => return Ok(()),
+        };
+        let mut query = vec![("device_id", id)];
+        if let Some((name, value)) = &more {
+            query.push((name, value));
+        }
+        self.request(&format!("me/player/{path}"), &query, ask)
+            .map(drop)
+            .map_err(play_refused)
+    }
+
     fn find_device(&self, name: &str) -> Result<String, ApiError> {
         let reply: Devices = self.get("me/player/devices", &[])?;
         reply
@@ -692,6 +820,14 @@ impl Client {
             return Err(problem);
         }
         Ok(body)
+    }
+}
+
+fn play_refused(problem: ApiError) -> ApiError {
+    match problem {
+        ApiError::Forbidden => ApiError::PlayRefused,
+        ApiError::NotFound => ApiError::DeviceMissing,
+        other => other,
     }
 }
 
@@ -982,6 +1118,85 @@ struct Device {
     is_active: bool,
     #[serde(default)]
     is_restricted: bool,
+    #[serde(default, rename = "type")]
+    kind: String,
+    volume_percent: Option<f64>,
+}
+
+impl Device {
+    fn into_speaker(self) -> Option<Speaker> {
+        Some(Speaker {
+            id: self.id?,
+            kind: SpeakerKind::of(&self.kind),
+            own: self.name == DEVICE_NAME,
+            name: self.name,
+        })
+    }
+}
+
+/// What Spotify says about whatever plays.
+#[derive(Deserialize)]
+struct Playing {
+    device: Option<Device>,
+    #[serde(default)]
+    is_playing: bool,
+    #[serde(default)]
+    shuffle_state: bool,
+    #[serde(default)]
+    repeat_state: String,
+    progress_ms: Option<f64>,
+    context: Option<Named>,
+    item: Option<RawTrack>,
+}
+
+impl Playing {
+    fn into_elsewhere(self) -> Option<Elsewhere> {
+        let device = self.device?;
+        let volume = device.volume_percent;
+        let can = [
+            ("pause", self.is_playing),
+            ("play", !self.is_playing),
+            ("set_volume", volume.is_some()),
+        ];
+        let always = ["skip_next", "skip_prev", "seek", "shuffle", "set_repeat"];
+        let can = can.into_iter().chain(always.map(|name| (name, true)));
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let state = PlaybackState {
+            status: match self.is_playing {
+                true => Status::Playing,
+                false => Status::Paused,
+            },
+            audio_quality: None,
+            item: self
+                .item
+                .and_then(RawTrack::into_track)
+                .map(|t| t.to_entity()),
+            context: self.context.and_then(|c| c.uri).map(|uri| Entity {
+                uri,
+                ..Entity::default()
+            }),
+            position: Some(Position {
+                position_ms: self.progress_ms.unwrap_or(0.0),
+                timestamp_ms: now.map_or(0.0, |d| d.as_millis() as f64),
+                speed: f64::from(u8::from(self.is_playing)),
+            }),
+            volume,
+            is_active: true,
+            options: Some(Options {
+                shuffle: self.shuffle_state,
+                repeat: match self.repeat_state.as_str() {
+                    "track" => RepeatMode::Track,
+                    "context" => RepeatMode::Context,
+                    _ => RepeatMode::Off,
+                },
+            }),
+            available_actions: can
+                .filter(|(_, can)| *can)
+                .map(|(name, _)| (name.to_owned(), Value::Null))
+                .collect(),
+        };
+        Some((device.into_speaker()?, state))
+    }
 }
 
 #[derive(Deserialize)]
@@ -1028,6 +1243,30 @@ impl From<SearchReply> for Results {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_plays_on_a_phone_is_understood() {
+        let text = r#"{"device":{"id":"p","name":"My Phone","type":"Smartphone","is_active":true,
+            "is_restricted":false,"volume_percent":40},"shuffle_state":true,"repeat_state":"context",
+            "progress_ms":61000,"is_playing":true,"context":{"uri":"spotify:playlist:a"},
+            "item":{"uri":"spotify:track:b","name":"Low","duration_ms":200000,"artists":[{"name":"One"}]}}"#;
+        let (there, state) = serde_json::from_str::<Playing>(text)
+            .unwrap()
+            .into_elsewhere()
+            .unwrap();
+        assert_eq!((there.kind, there.own), (SpeakerKind::Phone, false));
+        assert_eq!(state.item.as_ref().and_then(|i| i.name()), Some("Low"));
+        assert_eq!((state.volume, state.status), (Some(40.0), Status::Playing));
+        assert!(state.allows("pause") && !state.allows("play") && state.allows("seek"));
+        assert_eq!(state.options.unwrap().repeat, RepeatMode::Context);
+        // Nothing is loaded there, and the device has no volume of its own.
+        let text = r#"{"device":{"id":"t","name":"Kelpline","type":"Computer"},"is_playing":false,"item":null}"#;
+        let (there, state) = serde_json::from_str::<Playing>(text)
+            .unwrap()
+            .into_elsewhere()
+            .unwrap();
+        assert!(there.own && state.item.is_none() && !state.allows("set_volume"));
+    }
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::TcpListener,

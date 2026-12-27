@@ -134,6 +134,8 @@ const AFTER_START: Duration = Duration::from_secs(12);
 const LEFT_OVER: (usize, Duration) = (5 << 20, Duration::from_secs(40));
 /// The same while the user is in another window.
 const LEFT_OVER_AWAY: (usize, Duration) = (2 << 20, Duration::from_secs(20));
+/// How many looks at Kelpline there are for one at the players it started.
+const FAMILY_LOOK: u32 = 4;
 /// Nobody should notice it, so not while the user is doing something here.
 const UNTOUCHED: Duration = Duration::from_secs(3);
 
@@ -143,6 +145,7 @@ async fn tidy(this: gpui::WeakEntity<Stage>, cx: &mut gpui::AsyncApp) {
     // Starting up takes more memory than running does.
     cx.background_executor().timer(AFTER_START).await;
     let (mut least, mut last) = (0, None::<Instant>);
+    let (mut family, mut turn) = (memory::Family::default(), 0u32);
     while let Ok(away) = this.read_with(cx, |this, _| this.away) {
         let (enough, pause) = if away { LEFT_OVER_AWAY } else { LEFT_OVER };
         let due = last.is_none_or(|last| last.elapsed() > pause);
@@ -152,6 +155,15 @@ async fn tidy(this: gpui::WeakEntity<Stage>, cx: &mut gpui::AsyncApp) {
             // What is in constant use comes back at once, and is the least there can be.
             cx.background_executor().timer(LOOK).await;
             (least, last) = (memory::in_use(), Some(Instant::now()));
+        }
+        turn += 1;
+        if turn.is_multiple_of(FAMILY_LOOK) {
+            // Spotify's players take most of the memory and never give any back.
+            let tidied = cx.background_spawn(async move {
+                family.tidy(away);
+                family
+            });
+            family = tidied.await;
         }
         cx.background_executor().timer(LOOK).await;
     }
@@ -165,7 +177,11 @@ impl Stage {
             .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             this.away = !window.is_window_active();
-            this.shell.read(cx).small_rests(this.away);
+            let away = this.away;
+            this.shell.update(cx, |shell, _| {
+                shell.small_rests(away);
+                shell.speakers.away = away;
+            });
         })
         .detach();
         cx.observe_window_bounds(window, |this, window, cx| {
