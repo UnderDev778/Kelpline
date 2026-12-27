@@ -22,11 +22,10 @@ use kelp_spotify::{
 };
 
 use super::{
-    Account, Second, Shell,
+    Account, Frame, Second, Shell,
     browse::{Place, tip, two_lines},
     collection::LIKED,
     files::FILES,
-    search::lyrics_of,
     small,
 };
 use crate::{
@@ -701,10 +700,8 @@ impl Shell {
         let artists: Vec<Name> = item.creators().filter_map(name_of).collect();
         let album = item.decorations.parent.as_ref();
         let album: Vec<Name> = album.and_then(|p| name_of(&p.entity)).into_iter().collect();
-        let words = lyrics_of(&title_of(item), &artists_of(item)).map(|address| {
-            icon_button("lyrics", icon::lyrics, "Find the lyrics on Genius", t)
-                .on_click(move |_, _, cx| cx.open_url(&address))
-        });
+        let words = icon_button("lyrics", icon::lyrics, "Lyrics (Ctrl+J)", t)
+            .on_click(cx.listener(|this, _, _, cx| this.open_lyrics(cx)));
         let link = web_address(&item.uri).map(|address| {
             icon_button("open-spotify", icon::out, "Open in Spotify", t)
                 .on_click(move |_, _, cx| cx.open_url(&address))
@@ -750,7 +747,7 @@ impl Shell {
                             .flex_col()
                             .flex_none()
                             .children(link)
-                            .children(words),
+                            .child(words),
                     ),
             );
         let song = appear(song, format!("song {}", item.uri));
@@ -801,6 +798,7 @@ impl Shell {
             Place::Collection(open) if open.is_files() => return self.collection_page(open, t, cx),
             Place::Queue if self.on_files => return self.queue_page(t, cx),
             Place::SignIn => return self.sign_in_page(t, cx),
+            Place::Lyrics => return self.lyrics_page(t, cx),
             _ => {}
         }
         let guide = matches!(self.place, Place::Home).then(|| self.assist_page(t, cx));
@@ -813,7 +811,9 @@ impl Shell {
                     Place::Artist(open) => self.artist_page(open, t, cx),
                     Place::Queue => self.queue_page(t, cx),
                     Place::New => self.new_page(t, cx),
-                    Place::Home | Place::Options(_) | Place::SignIn => self.home_page(t, cx),
+                    Place::Home | Place::Options(_) | Place::SignIn | Place::Lyrics => {
+                        self.home_page(t, cx)
+                    }
                 };
             }
             Account::Restoring => (
@@ -1127,6 +1127,10 @@ impl Panes {
         let mut pane = |part| {
             cx.new(|cx| {
                 cx.observe(&shell, |_, _, cx| cx.notify()).detach();
+                if matches!(part, Part::Page) {
+                    cx.subscribe(&shell, |_, _, _: &Frame, cx| cx.notify())
+                        .detach();
+                }
                 if matches!(part, Part::Card | Part::Player) {
                     cx.subscribe(&shell, |_, _, _: &Second, cx| cx.notify())
                         .detach();

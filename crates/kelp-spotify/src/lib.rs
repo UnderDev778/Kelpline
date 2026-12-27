@@ -10,6 +10,7 @@ pub mod api;
 pub mod artwork;
 pub mod auth;
 pub mod line_up;
+pub mod lyrics;
 pub mod open;
 mod shelf;
 pub mod soloist;

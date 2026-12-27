@@ -50,6 +50,8 @@ pub(super) enum Place {
     Queue,
     /// Spotify's page for signing in.
     SignIn,
+    /// The words of the song.
+    Lyrics,
     /// Making a playlist, with or without a list from somewhere else.
     New,
     Options(Section),

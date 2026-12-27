@@ -314,8 +314,28 @@ fn open_answer(port: u16, url: &Url) -> Value {
 }
 
 /// Which songs on Spotify these are. One isn't there.
-fn open_matches(asked: &str) -> Value {
+fn open_matches(path: &str, asked: &str) -> Value {
     let asked: Vec<Value> = serde_json::from_str(asked).unwrap_or_default();
+    match path.split('/').nth(2) {
+        Some("acr-lookup") => {
+            let known = asked.iter().enumerate();
+            return known
+                .map(|(i, _)| json!({"recording_mbid": format!("heard{i}")}))
+                .collect();
+        }
+        Some("similar-recordings") => {
+            let alike = |n: usize| {
+                json!({"recording_name": pick(&SONGS, n), "artist_credit_name": pick(&ARTISTS, n),
+                    "release_name": "", "reference_mbid": "heard0"})
+            };
+            return (0..12).rev().map(alike).collect();
+        }
+        Some("apple-music-id-from-metadata") => {
+            let id = |(i, _)| json!({"apple_music_track_ids": [format!("{}", 9000 + i)]});
+            return asked.iter().enumerate().map(id).collect();
+        }
+        _ => {}
+    }
     let matched = asked.iter().map(|ask| {
         let title = ask["track_name"].as_str().unwrap_or_default();
         let ids = match SONGS.iter().position(|name| *name == title) {
@@ -332,6 +352,29 @@ fn open_matches(asked: &str) -> Value {
 fn made(rest: &str) -> Option<(usize, &str)> {
     let (name, more) = rest.split_once('/').unwrap_or((rest, ""));
     Some((name.strip_prefix("made")?.parse().ok()?, more))
+}
+
+/// A line every four seconds, with a pause after every fifth.
+fn made_up_words() -> String {
+    let words = [
+        "The kettle hums a tune about the tide",
+        "Your umbrella dries in the hall",
+        "We counted all the lighthouses twice and argued over which of them was tall",
+        "Somebody painted the ferry green",
+        "And nobody asked them why",
+        "",
+    ];
+    let line = |(i, text): (usize, &&str)| {
+        let at = 6 + i * 4;
+        format!("[{:02}:{:02}.40] {text}\n", at / 60, at % 60)
+    };
+    words
+        .iter()
+        .cycle()
+        .take(46)
+        .enumerate()
+        .map(line)
+        .collect()
 }
 
 /// The device that the music was moved to, unless it is Kelpline's own.
@@ -526,8 +569,25 @@ fn serve(mut stream: TcpStream, port: u16, dir: &Path, log: &Mutex<File>) -> std
         let found = open_answer(port, &url).to_string();
         ("200 OK", "text/javascript", found.into_bytes())
     } else if url.path().starts_with("/brainz/") {
-        let found = open_matches(&sent).to_string();
+        let found = open_matches(url.path(), &sent).to_string();
         ("200 OK", "application/json", found.into_bytes())
+    } else if url.path().starts_with("/charts/") {
+        let listed = |n: usize| {
+            json!({"id": format!("{}", 200 + n), "name": pick(&ALBUMS, n), "artistName": pick(&ARTISTS, n),
+                "releaseDate": "2026-11-20", "artworkUrl100": format!("http://127.0.0.1:{port}/cover/{}?size=100x100bb.jpg", n + 30)})
+        };
+        let feed = json!({"feed": {"results": (0..10).map(listed).collect::<Vec<_>>()}});
+        ("200 OK", "application/json", feed.to_string().into_bytes())
+    } else if url.path().starts_with("/lyrics/") {
+        // Made-up words for a made-up song.
+        let entry =
+            json!({"duration": 200.0, "instrumental": false, "syncedLyrics": made_up_words()});
+        let found = if url.path().ends_with("search") {
+            json!([entry])
+        } else {
+            entry
+        };
+        ("200 OK", "application/json", found.to_string().into_bytes())
     } else if url.path() == "/login" {
         // A page where someone signs in after a moment.
         let page = "<!doctype html><title>Stand-in</title><body style='background:#234;color:#fff;font:20px sans-serif'>Stand-in for signing in<script>setTimeout(() => { document.cookie = 'someone=here;path=/'; location.href = '/'; }, 2500)</script>";

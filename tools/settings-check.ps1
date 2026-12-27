@@ -1,4 +1,4 @@
-# Uses the settings, the menu for songs, the shortcuts and the extra volume in a
+﻿# Uses the settings, the menu for songs, the shortcuts and the extra volume in a
 # real window with stand-ins for Spotify and Soloist. Never touches the clipboard,
 # a browser or the real Equalizer APO. Needs a debug build with screen-check.
 param(
@@ -11,7 +11,7 @@ param(
     # player up with one press, and renewing it; 7 the profile; 8 playing through
     # Spotify's own app, for which a stand-in is built from kelp-windows; 9 the Start menu;
     # 10 the welcome and music files; 11 Kelpline setting itself up.
-    [int[]] $Parts = @(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14)
+    [int[]] $Parts = @(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\common.ps1"
@@ -41,7 +41,7 @@ function Push-Menu([int] $down) {
     Push-Click 560 (315 + $down) 500
 }
 # In the middle of what the small player's pages have to press.
-$speakers = 1115, 752; $here = 1000, 560; $phone = 1000, 620; $leave = 862, 350; $signIn = 362, 199; $artist = 1022, 390; $album = 1040, 410; $box = 340, 38; $song = 560, 330; $end = 1185, 712; $player = 560; $tuner = 1001, 752; $card = 1077, 752
+$speakers = 1076, 755; $here = 1000, 560; $phone = 1000, 620; $leave = 862, 350; $signIn = 362, 199; $artist = 1022, 390; $album = 1040, 410; $box = 340, 38; $song = 560, 330; $end = 1185, 712; $player = 560; $tuner = 1001, 752; $card = 1077, 752
 $boosted = @{ Size = '1280x1000'; Settings = @{ sound = @{ most = 200 } }; Environment = @{ KELPLINE_CHECK_BOOST = $boost } }
 
 if ($Parts -contains 1) {
@@ -602,6 +602,24 @@ if ($Parts -contains 14) {
         Start-Sleep -Milliseconds 1200; Save-Shot 'speakers-back'
         [KelpWindow]::Key($h, 0x20)
         Test-That 'where Kelpline is in charge again' (Test-Told '"command":"(pause|play)"')
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+    } finally { Stop-Checked }
+}
+if ($Parts -contains 15) {
+    # The words of the song, lit up as they are sung.
+    try {
+        Start-Checked -Size '1280x800' -Settings @{ linked = $true }
+        Test-That 'nobody is asked for lyrics before they are opened' ((Read-Log "$WorkDir\requests.log") -notmatch '/lyrics/')
+        [KelpWindow]::Key($h, 0x4A, $true)
+        Test-That 'Ctrl+J asks for the words of the song' (Test-Asked 'GET /lyrics/api/get\?artist_name=\S+track_name=\S+duration=200')
+        Start-Sleep -Milliseconds 1500; Save-Shot 'lyrics-1'
+        Start-Sleep -Milliseconds 700; Save-Shot 'lyrics-2'
+        Start-Sleep -Milliseconds 3300; Save-Shot 'lyrics-3'
+        Push-Click 560 500 300
+        Test-That 'pressing a line jumps there' (Test-Told '"command":"seek"|"seek".*"position_ms"')
+        Start-Sleep -Milliseconds 1200; Save-Shot 'lyrics-jumped'
+        Push-Wheel -4 560 400; Save-Shot 'lyrics-scrolled'
+        [KelpWindow]::Key($h, 0x4A, $true); Start-Sleep -Milliseconds 700; Save-Shot 'lyrics-closed'
         [KelpWindow]::Close($h); [void](Test-Ended 5000)
     } finally { Stop-Checked }
 }

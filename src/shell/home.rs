@@ -1,21 +1,27 @@
-//! The home page: what was heard lately, and what the user plays most.
+//! The home page: what was heard lately, what the user plays most, and for people without
+//! a connected account what they may like.
 
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, Context, ListAlignment, ListState, MouseButton, MouseDownEvent, SharedString, div,
-    list, prelude::*,
+    AnyElement, Context, Div, ListAlignment, ListState, MouseButton, MouseDownEvent, SharedString,
+    Stateful, div, list, prelude::*,
 };
-use kelp_spotify::api::{ApiError, Card, Track};
+use kelp_spotify::{
+    api::{ApiError, Card, Track},
+    open::Picks,
+};
 
 use super::{
     Shell,
     browse::{
         EXTRA, Place, Seat, clickable, end_space, from_here_on, full_width, heading_row, two_lines,
     },
-    view::{appear, button, label, title},
+    view::{appear, button, glyph, label, title},
 };
 use crate::{
+    assets::icon,
+    settings::jot,
     shape::{corner, px},
     theme::Theme,
 };
@@ -41,6 +47,16 @@ enum Row {
     Album(usize),
     Song(usize),
     Artist(usize),
+    /// Covers of songs, which play when they are pressed.
+    Pick(Pick, usize),
+    PopularAlbum(usize),
+    LikelyArtist(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Pick {
+    ForYou,
+    Popular,
 }
 
 pub(super) struct Home {
@@ -48,6 +64,8 @@ pub(super) struct Home {
     albums: Vec<Card>,
     songs: Vec<Track>,
     artists: Vec<Card>,
+    picks: Picks,
+    picking: bool,
     asked: Option<Instant>,
     loading: bool,
     problem: Option<SharedString>,
@@ -63,6 +81,8 @@ impl Default for Home {
             albums: Vec::new(),
             songs: Vec::new(),
             artists: Vec::new(),
+            picks: Picks::default(),
+            picking: false,
             asked: None,
             loading: false,
             problem: None,
@@ -99,27 +119,85 @@ impl Home {
         &self.songs
     }
 
+    fn picked(&self, pick: Pick) -> &[Track] {
+        match pick {
+            Pick::ForYou => &self.picks.for_you,
+            Pick::Popular => &self.picks.popular,
+        }
+    }
+
+    /// Covers in lines, under a heading of their own.
+    fn lines(
+        &self,
+        rows: &mut Vec<Row>,
+        heading: &'static str,
+        count: usize,
+        most_lines: usize,
+        row: impl Fn(usize) -> Row,
+    ) {
+        if count > 0 {
+            rows.push(Row::Heading(heading));
+            let shown = count.min(most_lines * self.columns);
+            rows.extend((0..shown).step_by(self.columns).map(row));
+        }
+    }
+
     fn lay_out(&mut self) {
         let mut rows = Vec::new();
-        if !self.albums.is_empty() {
-            rows.push(Row::Heading("Heard lately"));
-            // Two lines at most, so the songs below are never far away.
-            let shown = self.albums.len().min(2 * self.columns);
-            rows.extend((0..shown).step_by(self.columns).map(Row::Album));
-        }
+        let for_you = self.picks.for_you.len();
+        self.lines(&mut rows, "Made for you", for_you, 2, |n| {
+            Row::Pick(Pick::ForYou, n)
+        });
+        // Two lines at most, so what is below is never far away.
+        let lines = if for_you > 0 { 1 } else { 2 };
+        self.lines(
+            &mut rows,
+            "Heard lately",
+            self.albums.len(),
+            lines,
+            Row::Album,
+        );
+        let popular = self.picks.popular.len();
+        self.lines(&mut rows, "Popular right now", popular, 2, |n| {
+            Row::Pick(Pick::Popular, n)
+        });
+        let artists = match for_you {
+            0 => "Popular artists",
+            _ => "Artists you may like",
+        };
+        self.lines(
+            &mut rows,
+            artists,
+            self.picks.artists.len(),
+            1,
+            Row::LikelyArtist,
+        );
+        self.lines(
+            &mut rows,
+            "Popular albums",
+            self.picks.albums.len(),
+            2,
+            Row::PopularAlbum,
+        );
         if !self.songs.is_empty() {
             rows.push(Row::Heading("Your most played songs this month"));
             rows.extend((0..self.songs.len()).map(Row::Song));
         }
-        if !self.artists.is_empty() {
-            rows.push(Row::Heading("Your most played artists this month"));
-            let shown = self.artists.len().min(2 * self.columns);
-            rows.extend((0..shown).step_by(self.columns).map(Row::Artist));
-        }
+        let most_played = "Your most played artists this month";
+        self.lines(&mut rows, most_played, self.artists.len(), 2, Row::Artist);
         if rows != self.rows {
             self.rows = rows;
             self.list.reset(self.rows.len() + EXTRA);
         }
+    }
+
+    /// Shows these picks, but keeps what was made for the user until there is more of it.
+    fn take(&mut self, mut picks: Picks) {
+        if picks.for_you.is_empty() {
+            picks.for_you = std::mem::take(&mut self.picks.for_you);
+        }
+        self.picks = picks;
+        self.lay_out();
     }
 
     pub fn fit(&mut self, panel: f32) {
@@ -136,6 +214,36 @@ impl Home {
     }
 }
 
+fn cover_tile(id: (&'static str, usize), width: f32) -> Stateful<Div> {
+    div()
+        .id(id)
+        .group("cover")
+        .relative()
+        .w(px(width))
+        .flex_none()
+        .p(px(8.0))
+        .rounded(corner(16.0))
+}
+
+/// The sign on a song's cover that pressing it plays it.
+fn play_mark(playing: bool, width: f32, t: Theme) -> Div {
+    const SIDE: f32 = 40.0;
+    let at = width - 16.0 - SIDE;
+    div()
+        .absolute()
+        .left(px(at))
+        .top(px(at))
+        .size(px(SIDE))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(t.signal)
+        .opacity(if playing { 1.0 } else { 0.0 })
+        .group_hover("cover", |s| s.opacity(1.0))
+        .child(glyph(icon::play, 20.0, t.on_signal))
+}
+
 impl Shell {
     /// Asks Spotify for the home page, unless that was done a moment ago.
     pub(super) fn load_home(&mut self, cx: &mut Context<Self>) {
@@ -146,6 +254,7 @@ impl Shell {
         }
         self.home.loading = true;
         self.home.asked = Some(Instant::now());
+        self.load_picks(cx);
         cx.spawn(async move |this, cx| {
             let (recent, songs, artists) = cx
                 .background_spawn(async move {
@@ -193,6 +302,54 @@ impl Shell {
         .detach();
     }
 
+    /// Looks for music that the user may like. Accounts have what Spotify knows of them.
+    fn load_picks(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client().filter(|c| c.open().is_some()) else {
+            self.home.picks = Picks::default();
+            return;
+        };
+        if self.home.picking {
+            return;
+        }
+        self.home.picking = true;
+        cx.spawn(async move |this, cx| {
+            let (say, said) = async_channel::unbounded();
+            let look = cx.background_spawn(async move {
+                let Some(open) = client.open() else { return };
+                let (kept, renew) = open.kept_picks();
+                let _ = say.try_send(kept);
+                if !renew {
+                    return;
+                }
+                let country = kelp_windows::country().unwrap_or_default();
+                let first = |picks: &Picks| drop(say.try_send(picks.clone()));
+                match open.new_picks(&country, first) {
+                    Ok(picks) => drop(say.try_send(picks)),
+                    // The page can do without them.
+                    Err(problem) => jot(&format!("looking for music to suggest: {problem}")),
+                }
+            });
+            while let Ok(picks) = said.recv().await {
+                let told = this.update(cx, |this, cx| {
+                    if this.has_open() {
+                        this.home.take(picks);
+                        cx.notify();
+                    }
+                });
+                if told.is_err() {
+                    return;
+                }
+            }
+            look.await;
+            this.update(cx, |this, cx| {
+                this.home.picking = false;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Fits the covers of whichever page has them to the panel's width.
     pub(super) fn fit_covers(&mut self, panel: f32) {
         self.home.fit(panel);
@@ -224,6 +381,15 @@ impl Shell {
                 (_, Some(Row::Artist(from))) => {
                     this.cover_row("most", &home.artists, from, home.columns, home.cover, t, cx)
                 }
+                (_, Some(Row::PopularAlbum(from))) => {
+                    let albums = &home.picks.albums;
+                    this.cover_row("popular", albums, from, home.columns, home.cover, t, cx)
+                }
+                (_, Some(Row::LikelyArtist(from))) => {
+                    let artists = &home.picks.artists;
+                    this.cover_row("likely", artists, from, home.columns, home.cover, t, cx)
+                }
+                (_, Some(Row::Pick(pick, from))) => this.pick_row(pick, from, t, cx),
                 (_, Some(Row::Song(n))) => match home.songs.get(n) {
                     Some(song) => {
                         let play = move |this: &mut Self, cx: &mut Context<Self>| {
@@ -251,6 +417,7 @@ impl Shell {
         let note: Option<SharedString> = match &self.home.problem {
             Some(problem) => Some(problem.clone()),
             None if self.home.loading && empty => Some("Loading what you played.".into()),
+            None if self.home.picking && empty => Some("Looking for music you may like.".into()),
             None if empty && open => Some(
                 "Search above for a song, an album or an artist. You can also paste a link from Spotify there.".into(),
             ),
@@ -308,6 +475,58 @@ impl Shell {
             .into_any_element()
     }
 
+    /// One line of songs as covers. Pressing one plays it and then the ones after it.
+    fn pick_row(&self, pick: Pick, from: usize, t: Theme, cx: &Context<Self>) -> AnyElement {
+        let (columns, width) = (self.home.columns, self.home.cover);
+        let songs = self.home.picked(pick);
+        let shown = songs.iter().enumerate().skip(from).take(columns);
+        let group = match pick {
+            Pick::ForYou => "for-you",
+            Pick::Popular => "popular-song",
+        };
+        let current = self.now.item().map(|item| item.uri.as_str());
+        div()
+            .flex()
+            .px(px(SIDE_SPACE))
+            .children(shown.map(|(i, song)| {
+                let art = self.art(
+                    song.image.as_deref(),
+                    song.small.as_deref(),
+                    width - 16.0,
+                    t,
+                );
+                let playing = current == Some(song.uri.as_str());
+                let lines = two_lines(song.name.clone(), song.artist_names(), t);
+                let (asked, queued) = (song.clone(), song.clone());
+                let cover = cover_tile((group, i), width)
+                    .child(art)
+                    .child(
+                        lines
+                            .mt(px(10.0))
+                            .when(playing, |lines| lines.text_color(t.signal)),
+                    )
+                    .child(play_mark(playing, width, t));
+                clickable(cover, t)
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                            this.open_menu(asked.clone(), e.position, cx)
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(move |this, _, _, cx| {
+                            this.add_to_queue(queued.uri.clone(), &queued.name, cx)
+                        }),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let start = from_here_on(this.home.picked(pick), i);
+                        this.start(start, cx);
+                    }))
+            }))
+            .into_any_element()
+    }
+
     /// One line of covers, each leading to its own page.
     #[expect(clippy::too_many_arguments, reason = "each is a plain part of the row")]
     pub(super) fn cover_row(
@@ -333,12 +552,7 @@ impl Shell {
                     (year, detail) if group.starts_with("found") => format!("{detail}, {year}"),
                     (year, _) => year.to_owned(),
                 };
-                let cover = div()
-                    .id((group, i))
-                    .w(px(width))
-                    .flex_none()
-                    .p(px(8.0))
-                    .rounded(corner(16.0))
+                let cover = cover_tile((group, i), width)
                     .child(self.card_art(card, width - 16.0, t))
                     .child(two_lines(card.name.clone(), below, t).mt(px(10.0)));
                 let (asked, queued) = (card.clone(), card.clone());

@@ -46,3 +46,9 @@ fn processes() -> Vec<Process> {
     }
     found
 }
+
+/// The country that is set in Windows, such as `RO`.
+pub fn country() -> Option<String> {
+    let set = windows_registry::CURRENT_USER.open(r"Control Panel\International\Geo");
+    set.ok()?.get_string("Name").ok()
+}

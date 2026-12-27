@@ -2,8 +2,9 @@
 //! heard, in a file on this PC.
 
 use std::{
+    collections::HashSet,
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -212,12 +213,45 @@ impl Shelf {
         artists.into_iter().take(most).map(card).collect()
     }
 
-    /// A song that is somewhere in here.
-    pub fn find(&self, uri: &str) -> Option<&Track> {
+    /// Every song in here, some of them more than once.
+    pub fn everything(&self) -> impl Iterator<Item = &Track> {
         let lists = self.lists.iter().flat_map(|l| &l.songs);
         let heard = self.heard.iter().map(|h| &h.song);
-        let mut all = self.liked.iter().chain(lists).chain(heard);
-        all.find(|s| s.uri == uri)
+        self.liked.iter().chain(lists).chain(heard)
+    }
+
+    pub fn find(&self, uri: &str) -> Option<&Track> {
+        self.everything().find(|s| s.uri == uri)
+    }
+
+    /// The artists of these songs.
+    pub fn artists(&self) -> HashSet<String> {
+        let artists = self.everything().flat_map(|s| &s.artists);
+        artists.filter_map(|a| a.uri.clone()).collect()
+    }
+
+    /// Songs that say the most about what someone likes: in turn one that was heard
+    /// often, one that was liked and one of the latest.
+    pub fn taste(&self, most: usize) -> Vec<Track> {
+        let often = self.often(now()).into_iter().map(|(_, s)| s);
+        let mut turns: [Box<dyn Iterator<Item = &Track>>; 3] = [
+            Box::new(often),
+            Box::new(self.liked.iter()),
+            Box::new(self.heard.iter().map(|h| &h.song)),
+        ];
+        let mut picked: Vec<&Track> = Vec::new();
+        for _ in 0..most {
+            for turn in &mut turns {
+                let new =
+                    turn.find(|s| !s.artists.is_empty() && !picked.iter().any(|p| p.uri == s.uri));
+                picked.extend(new);
+            }
+        }
+        picked.into_iter().take(most).cloned().collect()
+    }
+
+    pub fn file(&self) -> &Path {
+        &self.file
     }
 }
 

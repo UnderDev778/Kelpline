@@ -55,8 +55,10 @@ function Start-Checked([hashtable] $Settings = @{}, [string] $Size = '1280x720',
     $env:LOCALAPPDATA = $WorkDir
     $env:KELPLINE_CHECK_API = "$site/v1/"
     $env:STAND_IN_LINKED = $site
+    $env:KELPLINE_CHECK_LYRICS = "$site/lyrics"
+    $env:KELPLINE_CHECK_OPEN = $site
     foreach ($name in $Environment.Keys) { Set-Item "Env:\$name" $Environment[$name].Replace('{site}', $site) }
-    $script:checkNames = @('KELPLINE_CHECK_API', 'STAND_IN_LINKED') + $Environment.Keys
+    $script:checkNames = @('KELPLINE_CHECK_API', 'KELPLINE_CHECK_LYRICS', 'KELPLINE_CHECK_OPEN', 'STAND_IN_LINKED') + $Environment.Keys
     $arguments = if ($Size) { @('--size', $Size) } else { @('--') }
     # What it prints, such as how long each frame took, can be kept in a file.
     $keep = if ($Log) { @{ RedirectStandardError = $Log } } else { @{ NoNewWindow = $true } }

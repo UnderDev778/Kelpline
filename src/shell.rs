@@ -10,6 +10,7 @@ mod files;
 mod glide;
 mod home;
 mod looks;
+mod lyrics;
 mod menu;
 mod mini;
 mod options;
@@ -75,6 +76,7 @@ use browse::Place;
 use files::Files;
 use home::Home;
 use looks::Part;
+use lyrics::Verses;
 use menu::Menu;
 use options::Section;
 use playback::{Sleep, voice_of};
@@ -95,6 +97,7 @@ gpui::actions!(
         GoHome,
         OpenOptions,
         OpenQueue,
+        OpenLyrics,
         TogglePlay,
         NextSong,
         PreviousSong,
@@ -206,6 +209,7 @@ pub struct Shell {
     voice: Voice,
     small: Small,
     speakers: Speakers,
+    verses: Verses,
     /// Whether Kelpline is closing.
     ending: bool,
     /// Kelpline's window, as Windows knows it.
@@ -326,6 +330,11 @@ struct Second;
 
 impl gpui::EventEmitter<Second> for Shell {}
 
+/// The words of the song have moved on a little. Only their page is drawn again.
+struct Frame;
+
+impl gpui::EventEmitter<Frame> for Shell {}
+
 impl Shell {
     pub fn new(cx: &mut Context<Self>) -> Self {
         cx.spawn(async move |this, cx| {
@@ -372,6 +381,7 @@ impl Shell {
             renewed: false,
             small: Small::default(),
             speakers: Speakers::default(),
+            verses: Verses::default(),
             ending: false,
             handle: None,
             known: None,
@@ -903,6 +913,8 @@ impl Shell {
         }
         self.take_colours(cx);
         self.keep_time(cx);
+        self.look_for_lyrics(cx);
+        self.run_lyrics(cx);
         cx.notify();
     }
 

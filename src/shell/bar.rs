@@ -405,6 +405,16 @@ impl Shell {
             t,
         )
         .on_click(cx.listener(|this, _, _, cx| this.open_queue(cx)));
+        let lyrics = Self::control(
+            "lyrics-page",
+            icon::lyrics,
+            "Lyrics (Ctrl+J)",
+            36.0,
+            true,
+            matches!(self.place, Place::Lyrics),
+            t,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.open_lyrics(cx)));
         let tuned = self.booster.is_some() && self.settings.sound.equaliser;
         let tuner = Self::control(
             "tuner-button",
@@ -478,7 +488,7 @@ impl Shell {
             .child(shuffle)
             .child(repeat)
             .when(width >= TUNER_FROM, |row| row.child(tuner))
-            .when(width >= QUEUE_FROM, |row| row.child(queue))
+            .when(width >= QUEUE_FROM, |row| row.child(lyrics).child(queue))
             .when(width >= CARD_FROM, |row| row.child(card))
             .children(speakers.filter(|_| width >= HEART_FROM))
             .children(speaker)

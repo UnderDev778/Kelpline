@@ -17,8 +17,8 @@ use kelp_windows::memory;
 
 use super::{
     Backward, Equaliser, Escape, FocusSearch, Forward, GoBack, GoHome, Like, Louder, MiniPlayer,
-    Mute, NextSong, OpenOptions, OpenQueue, PreviousSong, Quieter, Quit, Repeat, Shell, Shuffle,
-    TogglePlay,
+    Mute, NextSong, OpenLyrics, OpenOptions, OpenQueue, PreviousSong, Quieter, Quit, Repeat, Shell,
+    Shuffle, TogglePlay,
     glide::{Glide, smooth_wheel},
     view::{FLOAT, Layout, STRIP},
 };
@@ -392,6 +392,7 @@ impl Render for Stage {
             GoHome => |shell, cx| shell.go_home(cx);
             OpenOptions => |shell, cx| shell.open_options(cx);
             OpenQueue => |shell, cx| shell.open_queue(cx);
+            OpenLyrics => |shell, cx| shell.open_lyrics(cx);
             NextSong => |shell, _cx| shell.skip(true);
             PreviousSong => |shell, _cx| shell.skip(false);
             Forward => |shell, _cx| shell.seek_step(true);

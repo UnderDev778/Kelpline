@@ -484,7 +484,7 @@ impl Shell {
                 items.push(self.menu_item(
                     "menu-lyrics",
                     icon::lyrics,
-                    "Find the lyrics",
+                    "Lyrics on Genius",
                     t,
                     cx,
                     move |_, cx| cx.open_url(&address),

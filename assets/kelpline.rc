@@ -2,19 +2,19 @@
 1 ICON "kelpline.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION KELPLINE_NUMBERS
+PRODUCTVERSION KELPLINE_NUMBERS
 {
     BLOCK "StringFileInfo"
     {
         BLOCK "040904B0"
         {
             VALUE "FileDescription", "Kelpline"
-            VALUE "FileVersion", "0.1.0"
+            VALUE "FileVersion", KELPLINE_VERSION
             VALUE "InternalName", "kelpline"
             VALUE "OriginalFilename", "Kelpline.exe"
             VALUE "ProductName", "Kelpline"
-            VALUE "ProductVersion", "0.1.0"
+            VALUE "ProductVersion", KELPLINE_VERSION
         }
     }
     BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 }

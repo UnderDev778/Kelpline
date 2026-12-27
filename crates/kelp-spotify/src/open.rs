@@ -3,6 +3,8 @@
 //! file on this PC. It answers the same questions as an account does (`source.rs`), so
 //! every page works with either. Calls here block.
 
+mod picks;
+
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -17,6 +19,8 @@ use crate::{
     api::{Album, ApiError, Card, Kind, Link, Page, Profile, Release, Results, Track, id_in},
     shelf::{self, Shelf},
 };
+
+pub use picks::Picks;
 
 const APPLE: &str = "https://itunes.apple.com";
 const BRAINZ: &str = "https://labs.api.listenbrainz.org";
@@ -82,6 +86,8 @@ pub struct Open {
     answers: Mutex<Vec<Answer>>,
     /// Spotify's address for a song of Apple's, or that there is none.
     matches: Mutex<HashMap<u64, Option<String>>>,
+    /// Where the user is, once that is known.
+    country: Mutex<String>,
     agent: ureq::Agent,
 }
 
@@ -300,6 +306,7 @@ impl Open {
             seen: Mutex::default(),
             answers: Mutex::default(),
             matches: Mutex::default(),
+            country: Mutex::default(),
             agent,
         }
     }
@@ -525,10 +532,15 @@ impl Open {
     }
 
     fn lookup(&self, id: &str, entity: &str, limit: &str) -> Result<Vec<Item>, ApiError> {
-        self.apple(
-            "lookup",
-            &[("id", id), ("entity", entity), ("limit", limit)],
-        )
+        let query = [("id", id), ("entity", entity), ("limit", limit)];
+        let found = self.apple("lookup", &query)?;
+        let country = lock(&self.country).clone();
+        if !found.is_empty() || country.is_empty() || country == "us" {
+            return Ok(found);
+        }
+        // Some music is only known where it is from.
+        let [id, entity, limit] = query;
+        self.apple("lookup", &[id, entity, limit, ("country", &country)])
     }
 
     pub fn album(&self, uri: &str) -> Result<Album, ApiError> {

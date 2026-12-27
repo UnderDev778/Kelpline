@@ -63,6 +63,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-home", shell::GoHome, None),
         KeyBinding::new("ctrl-,", shell::OpenOptions, None),
         KeyBinding::new("ctrl-u", shell::OpenQueue, None),
+        KeyBinding::new("ctrl-j", shell::OpenLyrics, None),
         KeyBinding::new("ctrl-m", shell::Mute, None),
         KeyBinding::new("ctrl-s", shell::Shuffle, None),
         KeyBinding::new("ctrl-r", shell::Repeat, None),
