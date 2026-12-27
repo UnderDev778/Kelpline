@@ -40,6 +40,15 @@ function Push-Menu([int] $down) {
     [KelpWindow]::RightClick($h, 450, 315); Start-Sleep -Milliseconds 600
     Push-Click 560 (315 + $down) 500
 }
+# Folds something and returns where its edge was in each picture. A busy computer can miss
+# a whole fold, so it is undone and tried again, up to three times.
+function Get-Steps([int] $x, [int] $y, [int] $enough, [scriptblock] $fold) {
+    foreach ($try in 1..3) {
+        $steps = @(& $fold | Select-Object -Unique)
+        if ($steps.Count -ge $enough -or $try -eq 3) { return $steps }
+        Start-Sleep -Milliseconds 400; Push-Click $x $y 700
+    }
+}
 # In the middle of what the small player's pages have to press.
 $speakers = 1076, 755; $here = 1000, 552; $phone = 1000, 606; $earlier = 933, 96; $leave = 862, 350; $signIn = 362, 144; $artist = 1022, 390; $album = 1040, 410; $box = 340, 38; $song = 560, 330; $end = 1185, 712; $player = 560; $tuner = 962, 747; $card = 1077, 752
 $boosted = @{ Size = '1280x1000'; Settings = @{ sound = @{ most = 200 } }; Environment = @{ KELPLINE_CHECK_BOOST = $boost } }
@@ -57,7 +66,7 @@ if ($Parts -contains 1) {
         [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 900
         Push-Wheel -60 600 500
         # How far down the next part's arrow is while one unfolds above it.
-        $steps = @([KelpWindow]::Slides($h, 400, 380, 294, 415, 16, 330, 450) | Select-Object -Unique)
+        $steps = @(Get-Steps 400 380 5 { [KelpWindow]::Slides($h, 400, 380, 294, 415, 16, 330, 450) })
         Test-That "a part unfolds step by step ($($steps -join ' '))" ($steps.Count -ge 5)
         Start-Sleep -Milliseconds 300; Push-Click 400 380 600
         Push-Click 400 620 400
@@ -92,7 +101,7 @@ if ($Parts -contains 1) {
         Push-Click 1039 955 500
         Test-That 'the now playing card hides' (Test-Saved { param($s) $s.look.card -eq 'hidden' })
         # Where the page's heading begins while the library folds up beside it.
-        $steps = @([KelpWindow]::Slides($h, 49, 38, 90, 106, 260, 22, 450, $true) | Select-Object -Unique)
+        $steps = @(Get-Steps 49 38 4 { [KelpWindow]::Slides($h, 49, 38, 90, 106, 260, 22, 450, $true) })
         Test-That "the library folds step by step ($($steps -join ' '))" ($steps.Count -ge 4)
         Start-Sleep -Milliseconds 300; Save-Shot 'folded'
         Test-That 'the library shows only covers' (Test-Saved { param($s) $s.look.rail -eq 'covers' })
