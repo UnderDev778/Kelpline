@@ -28,6 +28,7 @@ An unofficial, native music player for Windows that also plays your own files.</
 | | |
 |---|---|
 | ![The welcome](design/shots/welcome.png) | ![Equaliser](design/shots/equaliser.png) |
+| ![Lyrics that light up](design/shots/lyrics.png) | ![Playing on another device](design/shots/devices.png) |
 
 ## Get it
 

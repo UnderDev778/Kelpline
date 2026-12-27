@@ -133,3 +133,23 @@ keeps it even: 60 on 60 Hz, 120 on 120 and 240 Hz, 72 on 144 Hz, 90 on 180 Hz.
   7% of the GPU while playing in front, 0.6% behind other windows, 0.2% paused. The
   table's figures for a playing window in front are from before the redesign and
   have to be taken again with the screen on.
+
+## Spotify's players, and version 0.3.0
+
+Task Manager adds the players that Kelpline starts to Kelpline's own number. The owner saw 55
+to 60 MB: Kelpline had 3 of them and Spotify's player 43, the rest is what comes together
+while pages are looked at. Players never give memory back by themselves, so Kelpline asks
+Windows to take back what they don't use, at most every three minutes, or every minute while
+the user is in another window. An idle player went from 40.8 MB to about 1 and stayed there.
+While it plays this has not been measured yet.
+
+Kelpline itself on 2026-12-26, an optimised build with made-up services, private memory in use
+and share of the whole processor (i7-7700), while a game was running:
+
+| | Memory | Processor |
+|---|---|---|
+| Home, just opened, music plays | 22.5 MB | 3.7 % |
+| Lyrics open | 22.7 MB | 2.4 % |
+| Lyrics open, another window in front | 7.1 MB | 0.2 % |
+| Lyrics closed again | 8.4 MB | 2.2 % |
+| In the background | 6.2 MB | 0.2 % |
