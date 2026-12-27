@@ -120,8 +120,9 @@ tried on 2026-12-26, eight had them, for 368 of 388 lines. Without them the time
 long words take longer, and a line is sung about as fast as the others.
 
 The page (`shell/lyrics.rs`) keeps a clock of its own, as players tell their place with small
-jumps. The glow is the text itself, drawn faintly 30 times around its place. Only this page is
-drawn for it, 60 times a second at most, and only while it is open and music plays.
+jumps. The glow is the letters themselves, drawn faintly 42 times on a spiral around their place,
+and only around those that are lit. Only lines in view are laid out. Only this page is drawn for
+it, 60 times a second at most, and only while it is open and music plays.
 
 ## Playing a song that waits
 

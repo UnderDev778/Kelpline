@@ -51,7 +51,12 @@ pub type Key = (String, Size);
 
 enum Slot {
     Loading,
-    Ready { image: Arc<RenderImage>, used: u64 },
+    Ready {
+        image: Arc<RenderImage>,
+        used: u64,
+        /// Whether its bytes were handed back after the graphics card got them.
+        rests: bool,
+    },
     Failed,
 }
 
@@ -94,7 +99,7 @@ impl Pictures {
         self.clock += 1;
         let key = (address.to_owned(), size);
         match self.slots.get_mut(&key) {
-            Some(Slot::Ready { image, used }) => {
+            Some(Slot::Ready { image, used, .. }) => {
                 *used = self.clock;
                 return Some(image.clone());
             }
@@ -134,6 +139,7 @@ impl Pictures {
             Some(image) => Slot::Ready {
                 image,
                 used: self.clock,
+                rests: false,
             },
             None => Slot::Failed,
         };
@@ -141,7 +147,7 @@ impl Pictures {
 
         let mut ready: Vec<(u64, usize, Key)> = Vec::new();
         for (key, slot) in &self.slots {
-            if let Slot::Ready { image, used } = slot {
+            if let Slot::Ready { image, used, .. } = slot {
                 ready.push((*used, weight(image), key.clone()));
             }
         }
@@ -173,6 +179,18 @@ impl Pictures {
         for old in self.finish(key, image) {
             // The graphics card has a copy of its own.
             cx.drop_image(old, None);
+        }
+    }
+
+    /// Hands back the memory of all pictures since the last time. The graphics card has
+    /// copies of those that were shown, and those are what is drawn.
+    pub fn rest(&mut self) {
+        for slot in self.slots.values_mut() {
+            if let Slot::Ready { image, rests, .. } = slot
+                && !std::mem::replace(rests, true)
+            {
+                kelp_windows::memory::unload(image.as_bytes(0).unwrap_or_default());
+            }
         }
     }
 

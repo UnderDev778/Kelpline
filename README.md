@@ -6,7 +6,7 @@ An unofficial, native music player for Windows that also plays your own files.</
 ![A playlist in Kelpline](design/shots/playlist.png)
 
 - **Light.** One file of about 30 MB. Kelpline itself uses 3 to 10 MB of memory while music
-  plays and you do something else, and 20 to 30 while you look around, because it is a real
+  plays and you do something else, and 6 to 16 while you look around, because it is a real
   Windows program and not a web page in a browser. Spotify's own player comes on top, and
   Task Manager counts both together: 15 to 35 MB with Premium. The one for Free accounts
   takes about 35 MB in the background, and up to 180 while you look at it.

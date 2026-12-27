@@ -156,3 +156,30 @@ and share of the whole processor (i7-7700), while a game was running:
 | Lyrics open, another window in front | 7.1 MB | 0.2 % |
 | Lyrics closed again | 8.4 MB | 2.2 % |
 | In the background | 6.2 MB | 0.2 % |
+
+## Version 0.3.2
+
+The owner saw 46 to 50 MB for both together with 0.3.1. Three things came together: Spotify's
+player holds about 40 MB after its start and was left alone for 25 seconds and then for up to
+three minutes; covers stayed in memory although the graphics card had copies; and the lyrics
+page laid out every line of the song in every frame. Now:
+
+- covers leave memory within four seconds after they are shown,
+- only the lines in view are laid out, and the glow is only drawn around lit letters,
+- the player is tidied 12 seconds after its start and then at most once a minute, or every 45
+  seconds in the background, unless the PC itself is short of memory,
+- what Kelpline needs at least is found out again when the user goes to another window.
+
+The same steps before and after, in a window of 1900 x 1020 with made-up services, an optimised
+build, private memory in use of Kelpline alone, read every 0.7 seconds:
+
+| | 0.3.1 | 0.3.2 |
+|---|---|---|
+| Home, just opened | 16.0 MB on average, 23.5 at most | 10.4, 24.1 |
+| Three playlists scrolled | 14.1, 14.5 | 11.5, 13.8 |
+| Lyrics | 16.8, 17.3 | 13.7, 16.4 |
+| Home again, scrolled | 15.4, 16.2 | 13.1, 15.8 |
+| 14 seconds after going to another window | 15.4 | 6.9 |
+
+Scrolling pages all the time is the worst case; left alone, a page is at 6 to 9 MB. Spotify's
+real player has not been measured with 0.3.2 while it plays.

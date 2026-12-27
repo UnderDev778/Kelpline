@@ -3,14 +3,14 @@
 
 use std::{
     cell::{Cell, RefCell},
+    ops::Range,
     rc::Rc,
     time::{Duration, Instant},
 };
 
 use gpui::{
     AnyElement, Context, Div, FontWeight, HighlightStyle, Hsla, ScrollEvent, SharedString,
-    StyledText, TextAlign, TextRun, canvas, div, linear_color_stop, linear_gradient, point,
-    prelude::*,
+    StyledText, WrapBoundary, canvas, div, linear_color_stop, linear_gradient, point, prelude::*,
 };
 use kelp_spotify::{
     lyrics::{self, Line, Lyrics},
@@ -43,12 +43,17 @@ const LEFT_ALONE: Duration = Duration::from_secs(4);
 /// The page goes to a line a little early, as people read ahead. The words wait for their
 /// time.
 const EARLY_MS: f64 = 260.0;
+/// How far out of sight lines are still laid out.
+const SPARE: f32 = 120.0;
 /// How long a line takes to go dark after it was sung, and a word to calm down.
 const FADE_MS: f64 = 700.0;
 const CALM_MS: f64 = 900.0;
-/// The glow is the text itself, drawn faintly a few times around its place: how far away,
-/// how often, and how strongly.
-const HALO: [(f32, u32, f32); 3] = [(2.0, 8, 0.085), (5.0, 10, 0.042), (9.0, 12, 0.02)];
+/// The glow is the text itself, drawn faintly this many times around its place, up to this
+/// far away.
+const COPIES: u32 = 42;
+const FARTHEST: f32 = 15.0;
+/// How strong the copies in the middle are.
+const GLOW: f32 = 0.2;
 /// One press on the timing, and the furthest it goes.
 const STEP_MS: i32 = 100;
 const MOST_MS: i32 = 3000;
@@ -74,6 +79,9 @@ pub(super) struct Verses {
     /// How tall each line is, as long ones take two rows.
     heights: Rc<RefCell<Vec<f32>>>,
     room: Rc<Cell<f32>>,
+    /// How wide the page is, and how wide it was when all lines were measured.
+    wide: Rc<Cell<f32>>,
+    measured: Rc<Cell<f32>>,
     /// The place in the text that is at the focus.
     at: f32,
     /// The place in the song in milliseconds. It follows what the player says, without its
@@ -137,41 +145,68 @@ fn light_on(line: &Line, ms: f64) -> Vec<Lit> {
     parts
 }
 
-/// The glow around the lit words, behind the text itself.
+/// Where a copy for the glow goes, and how strong it is. They lie on a spiral like the
+/// seeds of a sunflower, as rings would show as stripes.
+fn copy_at(n: u32) -> (f32, f32, f32) {
+    const TURN: f32 = 2.399_963;
+    let far = FARTHEST * ((n as f32 + 0.5) / COPIES as f32).powf(0.75);
+    let (y, x) = (n as f32 * TURN).sin_cos();
+    (far * x, far * y, GLOW * (-(far / 6.5).powf(1.5)).exp())
+}
+
+/// How strongly the letter at this place of the text glows.
+fn glow_at(lit: &[Lit], place: usize) -> f32 {
+    let mut end = 0;
+    let part = lit.iter().find(|part| {
+        end += part.len;
+        place < end
+    });
+    part.map_or(0.0, |part| part.glow)
+}
+
+/// The glow around the lit words, behind the text itself. Letters without any aren't drawn.
 fn halo(text: SharedString, lit: Vec<Lit>, color: Hsla, strength: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
-        move |bounds, (), window, cx| {
+        move |bounds, (), window, _| {
             let style = window.text_style();
             let size = style.font_size.to_pixels(window.rem_size());
             let tall = style.line_height_in_pixels(window.rem_size());
             let dots = window.scale_factor();
-            for (far, times, alpha) in HALO {
-                let run = |part: &Lit| TextRun {
-                    len: part.len,
-                    font: style.font(),
-                    color: color.opacity((part.glow * alpha * strength).min(1.0)),
-                    background_color: None,
-                    underline: None,
-                    strikethrough: None,
-                };
-                let runs: Vec<TextRun> = lit.iter().map(run).collect();
-                let width = Some(bounds.size.width);
-                let shaped =
-                    window
-                        .text_system()
-                        .shape_text(text.clone(), size, &runs, width, None);
-                let Ok(lines) = shaped else { return };
-                for turn in 0..times {
-                    let angle = std::f32::consts::TAU * turn as f32 / times as f32;
-                    // On whole dots the letters that are already drawn are used again.
-                    let on_dot = |v: f32| gpui::px((v * dots).round() / dots);
-                    let away = point(on_dot(far * angle.cos()), on_dot(far * angle.sin()));
-                    let mut origin = bounds.origin + away;
-                    for line in &lines {
-                        let _ = line.paint(origin, tall, TextAlign::Left, None, window, cx);
-                        origin.y += line.size(tall).height;
+            let run = style.to_run(text.len());
+            let width = Some(bounds.size.width);
+            let shaped = window
+                .text_system()
+                .shape_text(text, size, &[run], width, None);
+            let Ok(lines) = shaped else { return };
+            // The text is a single line, which may be broken into several.
+            let mut letters = Vec::new();
+            for line in &lines {
+                let layout = &line.unwrapped_layout;
+                let base = (tall - layout.ascent - layout.descent) / 2.0 + layout.ascent;
+                let (mut from, mut y) = (gpui::px(0.0), bounds.origin.y + base);
+                let mut breaks = line.wrap_boundaries().iter().peekable();
+                for (run_ix, run) in line.runs().iter().enumerate() {
+                    for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
+                        let here = |b: &&WrapBoundary| b.run_ix == run_ix && b.glyph_ix == glyph_ix;
+                        if breaks.next_if(here).is_some() {
+                            (from, y) = (glyph.position.x, y + tall);
+                        }
+                        let glow = glow_at(&lit, glyph.index);
+                        if glow > 0.02 && !glyph.is_emoji {
+                            let at = point(bounds.origin.x + glyph.position.x - from, y);
+                            letters.push((at, run.font_id, glyph.id, glow));
+                        }
                     }
+                }
+            }
+            for (x, y, alpha) in (0..COPIES).map(copy_at) {
+                // On whole dots the letters that are already drawn are used again.
+                let on_dot = |v: f32| gpui::px((v * dots).round() / dots);
+                let away = point(on_dot(x), on_dot(y));
+                for (at, font, letter, glow) in &letters {
+                    let color = color.opacity((glow * alpha * strength).min(1.0));
+                    let _ = window.paint_glyph(*at + away, *font, *letter, size, color);
                 }
             }
         },
@@ -193,6 +228,27 @@ fn between(from: Hsla, to: Hsla, part: f32) -> Hsla {
 impl Verses {
     fn top_of(&self, line: usize) -> f32 {
         self.heights.borrow().iter().take(line).sum()
+    }
+
+    /// The lines that can be seen when the text begins at `top`, with a few more around
+    /// them. The heights before and after them stand in for the others.
+    fn in_view(&self, top: f32) -> (Range<usize>, f32, f32) {
+        let heights = self.heights.borrow();
+        let room = self.room.get();
+        let (mut at, mut first, mut last) = (top, heights.len(), 0);
+        let (mut before, mut after) = (0.0, 0.0);
+        for (i, height) in heights.iter().enumerate() {
+            let bottom = at + height;
+            if bottom < -SPARE {
+                before += height;
+            } else if at > room + SPARE {
+                after += height;
+            } else {
+                (first, last) = (first.min(i), i + 1);
+            }
+            at = bottom;
+        }
+        (first.min(last)..last, before, after)
     }
 
     /// Goes on by the time that passed. Players tell their place now and then, and each time
@@ -252,6 +308,7 @@ impl Shell {
             song: song.clone(),
             found: Found::Loading,
             room: self.verses.room.clone(),
+            wide: self.verses.wide.clone(),
             running: self.verses.running,
             ..Verses::default()
         };
@@ -576,8 +633,17 @@ impl Shell {
                     let end = lines.get(i + 1).map_or(f64::MAX, |l| l.at_ms as f64);
                     end - lines[i].at_ms as f64 >= PAUSE_MS
                 };
-                let verses = lines.iter().enumerate().map(|(i, line)| {
-                    if line.text.is_empty() && !long_pause(i) {
+                let top = self.verses.room.get() * FOCUS - self.verses.at;
+                // Every line has to be measured once for each width of the page.
+                let (wide, measured) = (self.verses.wide.clone(), self.verses.measured.clone());
+                let all = measured.get() == 0.0 || measured.get() != wide.get();
+                let (shown, before, after) = match all {
+                    true => (0..lines.len(), 0.0, 0.0),
+                    false => self.verses.in_view(top),
+                };
+                let gap = |height: f32| div().w_full().flex_none().h(gpui::px(height));
+                let verses = shown.map(|i| {
+                    if lines[i].text.is_empty() && !long_pause(i) {
                         // Too short to be worth a row. It takes no room either.
                         if let Some(height) = self.verses.heights.borrow_mut().get_mut(i) {
                             *height = 0.0;
@@ -587,7 +653,6 @@ impl Shell {
                     self.verse(i, lines, sung, t, cx)
                 });
                 let room = self.verses.room.clone();
-                let top = room.get() * FOCUS - self.verses.at;
                 div()
                     .relative()
                     .size_full()
@@ -603,7 +668,13 @@ impl Shell {
                     }))
                     .child(
                         canvas(
-                            move |bounds, _, _| room.set(f32::from(bounds.size.height)),
+                            move |bounds, _, _| {
+                                room.set(f32::from(bounds.size.height));
+                                wide.set(f32::from(bounds.size.width));
+                                if all {
+                                    measured.set(wide.get());
+                                }
+                            },
                             |_, _, _, _| {},
                         )
                         .absolute()
@@ -622,7 +693,9 @@ impl Shell {
                             .font_weight(FontWeight::EXTRA_BOLD)
                             .text_size(px(SIZE))
                             .line_height(px(TALL))
+                            .child(gap(before))
                             .children(verses)
+                            .child(gap(after))
                             .child(label("From LRCLIB", t.muted).px(px(20.0)).mt(px(24.0))),
                     )
                     .child(self.timing(t, cx))
@@ -694,6 +767,29 @@ mod tests {
     }
 
     #[test]
+    fn letters_glow_with_their_part_of_the_line() {
+        let part = |len, glow| Lit {
+            len,
+            light: 1.0,
+            glow,
+        };
+        let lit = [part(4, 0.5), part(2, 1.0)];
+        let glows: Vec<f32> = [0, 3, 4, 5, 6].map(|at| glow_at(&lit, at)).into();
+        assert_eq!(glows, [0.5, 0.5, 1.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn the_glow_is_even_on_all_sides_and_fades_outwards() {
+        let copies: Vec<_> = (0..COPIES).map(copy_at).collect();
+        let pull = copies.iter().fold((0.0, 0.0), |sum, (x, y, alpha)| {
+            (sum.0 + x * alpha, sum.1 + y * alpha)
+        });
+        assert!(pull.0.abs() < 0.6 && pull.1.abs() < 0.6, "{pull:?}");
+        assert!(copies.windows(2).all(|two| two[0].2 > two[1].2));
+        assert!(copies.iter().all(|(x, y, _)| x.hypot(*y) <= FARTHEST));
+    }
+
+    #[test]
     fn small_corrections_do_not_make_the_words_jump() {
         let mut verses = Verses {
             clock: 1000.0,
@@ -704,5 +800,19 @@ mod tests {
         // Someone jumped in the song.
         verses.keep_time(60_000.0, 16.0);
         assert_eq!(verses.clock, 60_000.0);
+    }
+
+    #[test]
+    fn only_lines_in_view_are_laid_out() {
+        let verses = Verses {
+            heights: Rc::new(RefCell::new(vec![100.0; 50])),
+            room: Rc::new(Cell::new(400.0)),
+            ..Verses::default()
+        };
+        let (shown, before, after) = verses.in_view(-1000.0);
+        assert_eq!((shown.clone(), before, after), (8..16, 800.0, 3400.0));
+        assert_eq!(before + after + shown.len() as f32 * 100.0, 5000.0);
+        assert_eq!(verses.in_view(160.0).0, 0..4);
+        assert_eq!(Verses::default().in_view(0.0).0, 0..0);
     }
 }

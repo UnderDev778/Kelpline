@@ -128,14 +128,16 @@ pub struct Stage {
 
 /// How often leftovers in memory are looked for.
 const LOOK: Duration = Duration::from_secs(4);
-const AFTER_START: Duration = Duration::from_secs(12);
+const AFTER_START: Duration = Duration::from_secs(5);
 /// What is handed back may be written to the disk, so it has to be worth it: how much
 /// has come together, and how long the last time is ago.
-const LEFT_OVER: (usize, Duration) = (5 << 20, Duration::from_secs(40));
+const LEFT_OVER: (usize, Duration) = (3 << 20, Duration::from_secs(20));
 /// The same while the user is in another window.
-const LEFT_OVER_AWAY: (usize, Duration) = (2 << 20, Duration::from_secs(20));
+const LEFT_OVER_AWAY: (usize, Duration) = (2 << 20, Duration::from_secs(10));
+/// What the least is on one page says nothing about the next, so it is found out again.
+const FORGOTTEN: Duration = Duration::from_secs(45);
 /// How many looks at Kelpline there are for one at the players it started.
-const FAMILY_LOOK: u32 = 4;
+const FAMILY_LOOK: u32 = 2;
 /// Nobody should notice it, so not while the user is doing something here.
 const UNTOUCHED: Duration = Duration::from_secs(3);
 
@@ -146,7 +148,15 @@ async fn tidy(this: gpui::WeakEntity<Stage>, cx: &mut gpui::AsyncApp) {
     cx.background_executor().timer(AFTER_START).await;
     let (mut least, mut last) = (0, None::<Instant>);
     let (mut family, mut turn) = (memory::Family::default(), 0u32);
+    let mut was_away = false;
     while let Ok(away) = this.read_with(cx, |this, _| this.away) {
+        let left = away && !was_away;
+        was_away = away;
+        if left {
+            (least, last) = (0, None);
+        } else if last.is_some_and(|last| last.elapsed() > FORGOTTEN) {
+            least = 0;
+        }
         let (enough, pause) = if away { LEFT_OVER_AWAY } else { LEFT_OVER };
         let due = last.is_none_or(|last| last.elapsed() > pause);
         let calm = away || memory::untouched() > UNTOUCHED;
@@ -155,6 +165,13 @@ async fn tidy(this: gpui::WeakEntity<Stage>, cx: &mut gpui::AsyncApp) {
             // What is in constant use comes back at once, and is the least there can be.
             cx.background_executor().timer(LOOK).await;
             (least, last) = (memory::in_use(), Some(Instant::now()));
+        }
+        // The covers that came since the last look are on the graphics card by now.
+        let done = this.update(cx, |this, cx| {
+            this.shell.read(cx).pictures.borrow_mut().rest();
+        });
+        if done.is_err() {
+            return;
         }
         turn += 1;
         if turn.is_multiple_of(FAMILY_LOOK) {

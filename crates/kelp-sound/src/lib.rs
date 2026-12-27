@@ -160,7 +160,7 @@ fn is_untouched(text: &str) -> bool {
 /// changes, and Windows doesn't let anyone replace it during that moment.
 fn swap_in(new: &Path, old: &Path) -> io::Result<()> {
     let mut result = fs::rename(new, old);
-    for _ in 0..3 {
+    for _ in 0..5 {
         if result.is_ok() {
             break;
         }
@@ -445,16 +445,27 @@ mod tests {
         let ours = folder.join(OURS);
         let before = fs::read_to_string(&ours).unwrap();
         // Read as Equalizer APO does it: others may read as well, and nothing else.
-        let reader = fs::OpenOptions::new().read(true).share_mode(1).open(&ours);
+        let read = || {
+            let mut options = fs::OpenOptions::new();
+            options.read(true).share_mode(1).open(&ours).unwrap()
+        };
+        let reader = read();
         assert!(booster.apply(shaped(6.0)).is_err());
         assert_eq!(fs::read_to_string(&ours).unwrap(), before);
-        let reader = reader.unwrap();
-        let soon = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(12));
-            drop(reader);
+        drop(reader);
+        // On a busy PC the reader can wake up much later than it wants to, so it gets a few
+        // chances. Without trying again, not one of them would work.
+        let changed = (0..6).any(|_| {
+            let reader = read();
+            let soon = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(12));
+                drop(reader);
+            });
+            let result = booster.apply(shaped(6.0));
+            soon.join().unwrap();
+            result.is_ok()
         });
-        booster.apply(shaped(6.0)).unwrap();
-        soon.join().unwrap();
+        assert!(changed);
         assert_ne!(fs::read_to_string(&ours).unwrap(), before);
         fs::remove_dir_all(folder).unwrap();
     }

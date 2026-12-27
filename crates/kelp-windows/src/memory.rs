@@ -9,10 +9,10 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::{
     Memory::{
         HEAP_INFORMATION_CLASS, HeapSetInformation, SETPROCESSWORKINGSETSIZEEX_FLAGS,
-        SetProcessWorkingSetSizeEx,
+        SetProcessWorkingSetSizeEx, VirtualUnlock,
     },
     ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
-    SystemInformation::GetTickCount,
+    SystemInformation::{GetTickCount, GlobalMemoryStatusEx, MEMORYSTATUSEX},
     Threading::{
         GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
     },
@@ -85,6 +85,26 @@ pub fn rest() {
     }
 }
 
+/// Hands back only this, such as a picture that the graphics card has a copy of by now. If
+/// it is needed after all, it comes back by itself.
+pub fn unload(bytes: &[u8]) {
+    // SAFETY: the bytes belong to this program. Windows takes unlocked pages out of memory
+    // for the time being and answers that they weren't locked, so the answer says nothing.
+    let _ = unsafe { VirtualUnlock(bytes.as_ptr().cast(), bytes.len()) };
+}
+
+/// Whether the PC itself is short of memory. What is handed back then goes to the disk,
+/// from where it comes back slowly.
+fn is_scarce() -> bool {
+    let mut state = MEMORYSTATUSEX {
+        dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+        ..MEMORYSTATUSEX::default()
+    };
+    // SAFETY: the structure has its size in it.
+    let known = unsafe { GlobalMemoryStatusEx(&mut state) }.is_ok();
+    known && state.dwMemoryLoad >= 90
+}
+
 /// The programs that Kelpline starts, such as Spotify's players. Most of what they take
 /// is from starting up, and they never hand it back by themselves.
 #[derive(Default)]
@@ -102,13 +122,20 @@ struct Member {
 }
 
 /// A program is left alone while it starts.
-const STARTING: Duration = Duration::from_secs(25);
-const GROWN: usize = 8 << 20;
+const STARTING: Duration = Duration::from_secs(12);
+const GROWN: usize = 5 << 20;
+/// How long it is left alone in between, and while the user is in another window.
+const PAUSE: Duration = Duration::from_secs(60);
+const PAUSE_AWAY: Duration = Duration::from_secs(45);
 
 impl Family {
     /// Hands back what has come together, now and then. `away` is when the user is in
     /// another window, where nobody would notice it.
     pub fn tidy(&mut self, away: bool) {
+        // One of them plays music, which must not wait for the disk.
+        if is_scarce() {
+            return;
+        }
         let members = family();
         self.known
             .retain(|id, _| members.iter().any(|(m, _)| m == id));
@@ -127,7 +154,7 @@ impl Family {
             if std::mem::take(&mut member.fresh) {
                 member.least = used;
             }
-            let pause = Duration::from_secs(if away { 60 } else { 180 });
+            let pause = if away { PAUSE_AWAY } else { PAUSE };
             let due = member.rested.is_none_or(|last| last.elapsed() > pause);
             if due && member.seen.elapsed() > STARTING && used > member.least + GROWN {
                 rest_of(id);
@@ -193,6 +220,17 @@ mod tests {
         drop(vec![7u8; 8 * 1024 * 1024]);
         super::rest();
         assert!(kept.iter().enumerate().all(|(i, v)| i as u64 == *v));
+    }
+
+    #[test]
+    fn a_picture_can_be_unloaded_and_is_still_whole() {
+        let _turn = TURNS.lock().unwrap_or_else(PoisonError::into_inner);
+        let picture: Vec<u8> = (0..24 << 20).map(|i| (i % 251) as u8).collect();
+        let before = super::in_use();
+        super::unload(&picture);
+        assert!(super::in_use() + (16 << 20) < before);
+        assert!((picture.iter().enumerate()).all(|(i, b)| (i % 251) as u8 == *b));
+        super::unload(&[]);
     }
 
     #[test]
