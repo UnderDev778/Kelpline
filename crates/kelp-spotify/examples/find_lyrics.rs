@@ -7,7 +7,7 @@ use kelp_spotify::lyrics::{Lyrics, find};
 
 fn main() {
     let given: Vec<String> = std::env::args().skip(1).collect();
-    for song in given.chunks_exact(3) {
+    for song in given.as_chunks::<3>().0 {
         let (start, length) = (Instant::now(), song[2].parse().expect("seconds"));
         let found = match find(&song[0], &song[1], "", Duration::from_secs(length)) {
             Ok(Some(Lyrics::Timed(lines))) => format!("{} lines with times", lines.len()),

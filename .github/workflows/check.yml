@@ -8,12 +8,16 @@ on:
   pull_request:
 permissions:
   contents: read
+env:
+  # The version that Kelpline is tested with. Newer ones bring new rules.
+  RUST: 1.100.1
 jobs:
   check:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: rustup toolchain install $env:RUST --profile minimal --component clippy,rustfmt
+      - run: rustup default $env:RUST
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --features kelpline/screen-check -- -D warnings
       - run: cargo test --workspace
@@ -25,7 +29,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal
+      - run: rustup toolchain install $env:RUST --profile minimal
+      - run: rustup default $env:RUST
       - run: cargo build --release --locked
       - name: Add the program to a draft release
         env:

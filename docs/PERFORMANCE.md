@@ -141,7 +141,10 @@ to 60 MB: Kelpline had 3 of them and Spotify's player 43, the rest is what comes
 while pages are looked at. Players never give memory back by themselves, so Kelpline asks
 Windows to take back what they don't use, at most every three minutes, or every minute while
 the user is in another window. An idle player went from 40.8 MB to about 1 and stayed there.
-While it plays this has not been measured yet.
+
+On the owner's PC on 2026-12-26, with version 0.3.0, a Premium song playing and a game in
+front, 18 readings over four and a half minutes gave 14 to 36 MB for both together, 25 on
+average. It climbs between two times of handing back. Before, it was 55 to 60.
 
 Kelpline itself on 2026-12-26, an optimised build with made-up services, private memory in use
 and share of the whole processor (i7-7700), while a game was running:

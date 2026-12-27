@@ -2,7 +2,8 @@
 
 "The owner" is the person who has Kelpline made and tries it with a real account.
 
-Updated 2026-12-26.
+Updated 2026-12-26. The owner tried a test build of 0.3.0 that day and said that it works;
+which parts were tried isn't noted.
 
 | Item | Status | Evidence |
 |---|---|---|
