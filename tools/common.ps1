@@ -38,6 +38,8 @@ function Test-Ended([int] $ms = 5000) { (Wait-Until { $script:app.HasExited } $m
 function Start-Checked([hashtable] $Settings = @{}, [string] $Size = '1280x720', [switch] $OwnPlayer, [hashtable] $Environment = @{}, [string] $Log = '') {
     $script:data = "$WorkDir\soloist\data"
     New-Item -ItemType Directory -Force $script:data, "$WorkDir\Kelpline", $OutDir | Out-Null
+    # The suggestions of the last time have covers from a made-up service that is gone.
+    Remove-Item "$WorkDir\Kelpline\picks.json" -ErrorAction SilentlyContinue
     Remove-Item "$WorkDir\api.port", "$script:data\ws.port", "$script:data\commands.log", "$script:data\started.log" -ErrorAction SilentlyContinue
     $script:started += Start-Process "$StandIns\stand_in_api.exe" -ArgumentList "`"$WorkDir`"" -PassThru -WindowStyle Hidden
     if (-not (Wait-Until { Test-Path "$WorkDir\api.port" })) { throw 'the stand-in for Spotify did not start' }

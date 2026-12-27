@@ -15,7 +15,8 @@ mod window;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
-    path::Path,
+    fs,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{
         Arc,
@@ -194,6 +195,8 @@ struct Player<'a> {
     /// What Windows' mixer had before. It keeps that for the web views of every program,
     /// so it is put back in the end.
     old_volume: Option<f64>,
+    /// Where that is noted.
+    note: PathBuf,
     /// Whether the song should start as soon as the player is there.
     starts: bool,
     /// Since when it should be playing.
@@ -234,6 +237,7 @@ pub fn run(
         volume: None,
         first_volume: volume,
         old_volume: None,
+        note: folder.with_extension("volume"),
         starts: false,
         pressed: None,
         tell: &mut tell,
@@ -249,8 +253,21 @@ pub fn run(
     let ended = player.go_on(&end.asks, cancel);
     if let (Some(browser), Some(old)) = (player.browser(), player.old_volume) {
         volume::set(Whose::ChildOf(browser), old.round() as u8);
+        let _ = fs::remove_file(&player.note);
     }
     ended
+}
+
+/// The volume that Windows had for web views before Kelpline changed it. It is noted in a
+/// file until it is put back: if Kelpline was ended by force the last time, what Windows
+/// says `now` is only what Kelpline had set.
+fn volume_before(note: &Path, now: f64) -> f64 {
+    let noted = fs::read_to_string(note).ok();
+    if let Some(before) = noted.and_then(|n| n.trim().parse().ok()) {
+        return before;
+    }
+    let _ = fs::write(note, format!("{now:.0}"));
+    now
 }
 
 impl Player<'_> {
@@ -281,10 +298,10 @@ impl Player<'_> {
         let Some(browser) = self.browser() else {
             return true;
         };
-        self.old_volume = volume::read(Whose::ChildOf(browser));
-        if self.old_volume.is_none() {
+        let Some(now) = volume::read(Whose::ChildOf(browser)) else {
             return true;
-        }
+        };
+        self.old_volume = Some(volume_before(&self.note, now));
         if let Some(first) = self.first_volume {
             volume::set(Whose::ChildOf(browser), first);
         }
@@ -862,6 +879,18 @@ fn clock_ms() -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_volume_before_survives_an_end_by_force() {
+        let note = std::env::temp_dir().join(format!("kelp-volume-{}", std::process::id()));
+        let _ = fs::remove_file(&note);
+        assert_eq!(volume_before(&note, 100.0), 100.0);
+        // Kelpline had set 30 and was killed.
+        assert_eq!(volume_before(&note, 30.0), 100.0);
+        fs::remove_file(&note).unwrap();
+        assert_eq!(volume_before(&note, 45.0), 45.0);
+        fs::remove_file(&note).unwrap();
+    }
 
     #[test]
     fn signing_in_is_over_when_spotify_leads_away_from_it() {

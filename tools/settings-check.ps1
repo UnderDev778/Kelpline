@@ -27,11 +27,11 @@ $boost = "$WorkDir\apo"
 $ours = "$boost\kelpline.txt"
 function Test-Saved([scriptblock] $holds) { Wait-Until { try { & $holds (Read-Settings) } catch { $false } } 4000 }
 # How many pixels differ between two pictures of the page.
-function Compare-Lit([string] $one, [string] $two, [int] $bottom = 680) {
+function Compare-Lit([string] $one, [string] $two, [int] $bottom = 680, [int] $left = 290, [int] $right = 960) {
     $a = [Drawing.Bitmap]::FromFile("$OutDir\$one.png"); $b = [Drawing.Bitmap]::FromFile("$OutDir\$two.png")
     try {
         $n = 0
-        for ($x = 290; $x -lt 960; $x += 3) { for ($y = 90; $y -lt $bottom; $y += 3) { if ([Math]::Abs($a.GetPixel($x, $y).G - $b.GetPixel($x, $y).G) -gt 40) { $n++ } } }
+        for ($x = $left; $x -lt $right; $x += 3) { for ($y = 90; $y -lt $bottom; $y += 3) { if ([Math]::Abs($a.GetPixel($x, $y).G - $b.GetPixel($x, $y).G) -gt 40) { $n++ } } }
         $n
     } finally { $a.Dispose(); $b.Dispose() }
 }
@@ -89,7 +89,7 @@ if ($Parts -contains 1) {
 
         # The library and the card fold from the window itself.
         Start-Checked @boosted
-        Push-Click 1085 955 500
+        Push-Click 1039 955 500
         Test-That 'the now playing card hides' (Test-Saved { param($s) $s.look.card -eq 'hidden' })
         # Where the page's heading begins while the library folds up beside it.
         $steps = @([KelpWindow]::Slides($h, 49, 38, 90, 106, 260, 22, 450, $true) | Select-Object -Unique)
@@ -326,7 +326,7 @@ if ($Parts -contains 8) {
         Save-Shot 'app-closed'
         $other = Start-Process "$StandIns\stand_in_app.exe" -ArgumentList "`"$pressed`"", "`"$WorkDir\app-cover.png`"" -PassThru -WindowStyle Hidden
         Start-Sleep -Milliseconds 3500; Save-Shot 'app-playing'
-        Test-That 'the song of the app is shown' ((Compare-Lit 'app-closed' 'app-playing') -ge 0 -and (Get-Process -Id $other.Id -ErrorAction SilentlyContinue))
+        Test-That 'the song of the app is shown' ((Compare-Lit 'app-closed' 'app-playing' 340 1015 1255) -gt 500 -and (Get-Process -Id $other.Id -ErrorAction SilentlyContinue))
         [KelpWindow]::Key($h, 0x20)
         Test-That 'pausing reaches the app' (Wait-Until { (Read-Log $pressed) -match 'pause' })
         Start-Sleep -Milliseconds 500; [KelpWindow]::Key($h, 0x20)
@@ -532,7 +532,7 @@ if ($Parts -contains 12) {
         # Windows keeps the volume for other programs with web views as well.
         $mine.sound = @{}
         Start-Checked -Size '1280x800' -OwnPlayer -Settings $mine -Environment $free
-        Start-Sleep -Milliseconds 900; Save-Shot 'free-next-time'
+        Start-Sleep -Milliseconds 2500; Save-Shot 'free-next-time'
         Push-Click $box[0] $box[1] 300; [KelpWindow]::Type($h, 'balcony'); Start-Sleep -Milliseconds 2200
         Push-Click $song[0] $song[1] 300
         Test-That 'someone who presses a song first is asked to sign in, and then it plays' (Wait-Until { (Read-Log "$WorkDir\requests.log") -match '(?s)GET /login.*pressed/starts-whole' } 20000)
