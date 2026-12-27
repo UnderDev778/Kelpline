@@ -116,7 +116,7 @@ song. So the entries vote, and one that most others agree with is taken.
 Lines are timed by hand and are about 0.3 seconds late. Many entries also have a measured time
 for every word, but with other line breaks. Each line is looked for among those words by its
 letters, near its time by hand, and then takes the measured times. Of nine songs that were
-tried on 2026-12-26, eight had them, for 390 of 408 lines. Without them the times are guessed:
+tried on 2026-12-26, eight had them, for 368 of 388 lines. Without them the times are guessed:
 long words take longer, and a line is sung about as fast as the others.
 
 The page (`shell/lyrics.rs`) keeps a clock of its own, as players tell their place with small
