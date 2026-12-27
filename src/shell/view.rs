@@ -766,8 +766,13 @@ impl Shell {
             .map(|(i, entry)| {
                 let starts = wait;
                 wait = wait.zip(entry.item.duration_ms()).map(|(w, d)| w + d);
-                div()
+                let row = div()
                     .id(("next-song", i))
+                    // The light under the pointer goes a little past the texts.
+                    .mx(px(-8.0))
+                    .px(px(8.0))
+                    .rounded(corner(10.0));
+                self.plays_from_queue(row, i, t, cx)
                     .h(px(48.0))
                     .flex()
                     .items_center()

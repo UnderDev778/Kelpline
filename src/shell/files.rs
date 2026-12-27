@@ -43,6 +43,11 @@ impl Files {
         self.ask(Ask::Command(command));
     }
 
+    /// Plays the song at this place of the queue.
+    pub fn jump(&self, to: usize) {
+        self.ask(Ask::Jump(to));
+    }
+
     fn ask(&self, ask: Ask) {
         if let Some(player) = &self.player {
             let _ = player.send(ask);

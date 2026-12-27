@@ -11,7 +11,7 @@ param(
     # player up with one press, and renewing it; 7 the profile; 8 playing through
     # Spotify's own app, for which a stand-in is built from kelp-windows; 9 the Start menu;
     # 10 the welcome and music files; 11 Kelpline setting itself up.
-    [int[]] $Parts = @(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+    [int[]] $Parts = @(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\common.ps1"
@@ -41,7 +41,7 @@ function Push-Menu([int] $down) {
     Push-Click 560 (315 + $down) 500
 }
 # In the middle of what the small player's pages have to press.
-$speakers = 1076, 755; $here = 1000, 552; $phone = 1000, 606; $leave = 862, 350; $signIn = 362, 144; $artist = 1022, 390; $album = 1040, 410; $box = 340, 38; $song = 560, 330; $end = 1185, 712; $player = 560; $tuner = 962, 747; $card = 1077, 752
+$speakers = 1076, 755; $here = 1000, 552; $phone = 1000, 606; $earlier = 933, 96; $leave = 862, 350; $signIn = 362, 144; $artist = 1022, 390; $album = 1040, 410; $box = 340, 38; $song = 560, 330; $end = 1185, 712; $player = 560; $tuner = 962, 747; $card = 1077, 752
 $boosted = @{ Size = '1280x1000'; Settings = @{ sound = @{ most = 200 } }; Environment = @{ KELPLINE_CHECK_BOOST = $boost } }
 
 if ($Parts -contains 1) {
@@ -547,6 +547,9 @@ if ($Parts -contains 12) {
         Test-That 'and so has the album' (Test-Asked 'GET /apple/lookup\?id=200&entity=song')
         Push-Click 90 140 900; Save-Shot 'free-liked'
         Push-Click 90 182 900; Save-Shot 'free-queue'
+        Push-Click 560 319 300
+        Test-That 'a press on a song that waits plays it' (Test-Asked 'pressed/load-spotify-track-madeOpenSong3')
+        Start-Sleep -Milliseconds 1200; Save-Shot 'free-jumped'
         [KelpWindow]::Close($h); [void](Test-Ended 5000); [void](Wait-Until { (Get-Views).Count -eq 0 } 8000)
         Stop-Checked
 
@@ -612,14 +615,32 @@ if ($Parts -contains 15) {
         Test-That 'nobody is asked for lyrics before they are opened' ((Read-Log "$WorkDir\requests.log") -notmatch '/lyrics/')
         [KelpWindow]::Key($h, 0x4A, $true)
         Test-That 'Ctrl+J asks for the words of the song' (Test-Asked 'GET /lyrics/api/get\?artist_name=\S+track_name=\S+duration=200')
+        Test-That 'and for all entries of it, to compare them' (Test-Asked 'GET /lyrics/api/search\?artist_name=')
         Start-Sleep -Milliseconds 1500; Save-Shot 'lyrics-1'
         Start-Sleep -Milliseconds 700; Save-Shot 'lyrics-2'
         Start-Sleep -Milliseconds 3300; Save-Shot 'lyrics-3'
         Push-Click 560 500 300
         Test-That 'pressing a line jumps there' (Test-Told '"command":"seek"|"seek".*"position_ms"')
         Start-Sleep -Milliseconds 1200; Save-Shot 'lyrics-jumped'
+        Push-Click $earlier[0] $earlier[1] 200; Push-Click $earlier[0] $earlier[1] 700; Save-Shot 'lyrics-timing'
+        Test-That 'the timing can be set' (Test-Saved { param($s) $s.habits.words_early_ms -eq 200 })
         Push-Wheel -4 560 400; Save-Shot 'lyrics-scrolled'
         [KelpWindow]::Key($h, 0x4A, $true); Start-Sleep -Milliseconds 700; Save-Shot 'lyrics-closed'
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+    } finally { Stop-Checked }
+}
+if ($Parts -contains 16) {
+    # Songs that wait, in the card and on the page of the queue, play when they are pressed.
+    function Measure-Skips { ([regex]::Matches((Read-Log "$data\commands.log"), '"skip_next"')).Count }
+    try {
+        Start-Checked -Size '1280x800' -Settings @{ linked = $true }
+        Start-Sleep -Milliseconds 700; Push-Click 1102 542 300
+        Test-That 'the second song that waits is two songs on' ((Wait-Until { (Measure-Skips) -eq 2 }))
+        Start-Sleep -Milliseconds 3200; Save-Shot 'next-pressed'
+        Test-That 'and nothing else is asked of Spotify for that' ((Measure-Skips) -eq 2 -and (Read-Log "$WorkDir\requests.log") -notmatch 'PUT /v1/me/player/play')
+        [KelpWindow]::Key($h, 0x55, $true); Start-Sleep -Milliseconds 700
+        Push-Click 560 319 300; Save-Shot 'queue-pressed'
+        Test-That 'the page of the queue does the same' (Wait-Until { (Measure-Skips) -eq 5 })
         [KelpWindow]::Close($h); [void](Test-Ended 5000)
     } finally { Stop-Checked }
 }

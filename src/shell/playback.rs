@@ -406,6 +406,13 @@ impl Shell {
             self.liked = None;
             return;
         };
+        if let Some(target) = &self.jump {
+            if *target != item.uri {
+                // Only on the way to the song that was pressed.
+                return;
+            }
+            self.jump = None;
+        }
         if let Some(Sleep::After(uri)) = &self.sleep
             && *uri != item.uri
         {

@@ -354,8 +354,9 @@ fn made(rest: &str) -> Option<(usize, &str)> {
     Some((name.strip_prefix("made")?.parse().ok()?, more))
 }
 
-/// A line every four seconds, with a pause after every fifth.
-fn made_up_words() -> String {
+/// A line every four seconds, with a pause after every fifth, and the same with the times
+/// of the words: each takes a quarter of a second, and the last one is held.
+fn made_up_words() -> (String, String) {
     let words = [
         "The kettle hums a tune about the tide",
         "Your umbrella dries in the hall",
@@ -364,17 +365,24 @@ fn made_up_words() -> String {
         "And nobody asked them why",
         "",
     ];
-    let line = |(i, text): (usize, &&str)| {
+    let mut lines = String::new();
+    let mut file = "version: '1.0'\nlines:\n".to_owned();
+    for (i, text) in words.iter().cycle().take(46).enumerate() {
         let at = 6 + i * 4;
-        format!("[{:02}:{:02}.40] {text}\n", at / 60, at % 60)
-    };
-    words
-        .iter()
-        .cycle()
-        .take(46)
-        .enumerate()
-        .map(line)
-        .collect()
+        lines += &format!("[{:02}:{:02}.40] {text}\n", at / 60, at % 60);
+        if text.is_empty() {
+            continue;
+        }
+        let start = at * 1000 + 400;
+        file += &format!(
+            "- text: {text}\n  start_ms: {start}\n  end_ms: {}\n  words:\n",
+            start + 3600
+        );
+        for (n, word) in text.split_inclusive(' ').enumerate() {
+            file += &format!("  - text: '{word}'\n    start_ms: {}\n", start + n * 250);
+        }
+    }
+    (lines, file)
 }
 
 /// The device that the music was moved to, unless it is Kelpline's own.
@@ -582,13 +590,18 @@ fn serve(mut stream: TcpStream, port: u16, dir: &Path, log: &Mutex<File>) -> std
         let feed = json!({"feed": {"results": (0..10).map(listed).collect::<Vec<_>>()}});
         ("200 OK", "application/json", feed.to_string().into_bytes())
     } else if url.path().starts_with("/lyrics/") {
-        // Made-up words for a made-up song.
-        let entry =
-            json!({"duration": 200.0, "instrumental": false, "syncedLyrics": made_up_words()});
-        let found = if url.path().ends_with("search") {
-            json!([entry])
-        } else {
-            entry
+        // Made-up words for a made-up song. The entry with the exact name has the times of
+        // another version, as happens.
+        let (words, file) = made_up_words();
+        let entry = |id: u32, words: &str| {
+            json!({"id": id, "duration": 200.0, "instrumental": false, "hasWordSync": true,
+                "syncedLyrics": words, "lyricsfile": file})
+        };
+        let slow = words.replace(".40]", ".40] slow");
+        let slow = slow.replace("[00:1", "[00:5").replace("[01:", "[03:");
+        let found = match url.path().ends_with("search") {
+            true => json!([entry(1, &slow), entry(2, &words), entry(3, &words)]),
+            false => entry(1, &slow),
         };
         ("200 OK", "application/json", found.to_string().into_bytes())
     } else if url.path() == "/login" {

@@ -108,11 +108,27 @@ their country. The answer is kept in `picks.json` for six hours.
 
 ## Lyrics
 
-Spotify has no lyrics for apps. `lyrics.rs` asks LRCLIB for the exact recording, and else
-takes the one that is at most four seconds longer or shorter. The page (`shell/lyrics.rs`)
-knows when a line begins, but not when a word does: words are lit in turn, and longer ones
-take longer. Only this page is drawn for it, 60 times a second at most, and only while it is
-open and music plays.
+Spotify has no lyrics for apps. `lyrics.rs` asks LRCLIB for all entries of the song that are
+at most four seconds longer or shorter. Anyone can add entries, and some have the times of
+another version, even under the exact name: a sped-up remix had one with the times of the slow
+song. So the entries vote, and one that most others agree with is taken.
+
+Lines are timed by hand and are about 0.3 seconds late. Many entries also have a measured time
+for every word, but with other line breaks. Each line is looked for among those words by its
+letters, near its time by hand, and then takes the measured times. Of nine songs that were
+tried on 2026-12-26, eight had them, for 390 of 408 lines. Without them the times are guessed:
+long words take longer, and a line is sung about as fast as the others.
+
+The page (`shell/lyrics.rs`) keeps a clock of its own, as players tell their place with small
+jumps. The glow is the text itself, drawn faintly 30 times around its place. Only this page is
+drawn for it, 60 times a second at most, and only while it is open and music plays.
+
+## Playing a song that waits
+
+Soloist can't be told to go to a song in its queue, but skipping keeps the order and what the
+user has added. So Kelpline skips as often as needed, up to 15 songs. Further away, on another
+device, or if the song didn't come up after 2.5 seconds, it is started in its list instead.
+The other two players have the list themselves.
 
 ## Devices
 

@@ -3,7 +3,7 @@
 
 use std::{ops::Range, time::Duration};
 
-use gpui::{AnyElement, Context, div, prelude::*, uniform_list};
+use gpui::{AnyElement, ClickEvent, Context, Div, Stateful, div, prelude::*, uniform_list};
 use kelp_spotify::{
     about::is_playable,
     api::{ApiError, Card, Page, Start, Track, id_in},
@@ -13,14 +13,14 @@ use kelp_spotify::{
 
 use super::{
     FOLLOWING, Shell,
-    browse::{Place, two_lines},
+    browse::{Place, clickable, two_lines},
     collection::LIKED,
     files::is_files,
     view::{END_ROOM, artists_of, label, title, title_of},
 };
 use crate::{
     player::clock,
-    shape::{px, shape},
+    shape::{corner, px, shape},
     theme::Theme,
 };
 
@@ -28,6 +28,10 @@ use crate::{
 const MOST: usize = 100;
 /// Time between songs, so that Soloist isn't handed a hundred at once.
 const PACE: Duration = Duration::from_millis(40);
+/// Songs further away than this are started in their list instead of skipped to.
+const MOST_PASSED: usize = 15;
+/// By then the player has reached the song that it was sent to.
+const ARRIVES: Duration = Duration::from_millis(2500);
 
 /// One page of a playlist, an album or the liked songs.
 fn songs_from(client: &Source, uri: &str, offset: usize) -> Result<Page<Track>, ApiError> {
@@ -213,6 +217,79 @@ impl Shell {
         self.go_to(Place::Queue, cx);
     }
 
+    /// Plays a song that waits, and then goes on with the ones after it.
+    pub(super) fn jump_to(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(target) = self.now.upcoming.get(i).map(|e| e.item.uri.clone()) else {
+            return;
+        };
+        if self.on_files {
+            return self.files.jump(i);
+        }
+        if self.settings.small_player {
+            return self.small.jump(i);
+        }
+        let start = self.start_at(i);
+        if self.speakers.elsewhere.is_some() || i >= MOST_PASSED {
+            return self.start(start, cx);
+        }
+        // Skipping keeps what the user added and the order when songs are mixed. Starting
+        // the song in its list would lose both.
+        self.jump = Some(target.clone());
+        let paused = !self.now.is_playing();
+        cx.spawn(async move |this, cx| {
+            let all = std::iter::repeat_n(Command::SkipNext, i + 1);
+            for command in all.chain(paused.then_some(Command::Play { uri: None })) {
+                let told = this.read_with(cx, |this, _| this.tell(command));
+                if told.is_err() {
+                    return;
+                }
+                cx.background_executor().timer(PACE).await;
+            }
+            cx.background_executor().timer(ARRIVES).await;
+            this.update(cx, |this, cx| {
+                if this.jump.as_ref() != Some(&target) {
+                    return;
+                }
+                this.jump = None;
+                let there = this.now.item().is_some_and(|item| item.uri == target);
+                if !there {
+                    this.start(start, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The song at this place of the queue, in its list or else with those after it.
+    fn start_at(&self, i: usize) -> Start {
+        let after = &self.now.upcoming[i..];
+        let in_list = after[0].source == QueueSource::Context;
+        match self.now.context().filter(|_| in_list && self.has_account()) {
+            Some(context) => Start::In {
+                context: context.to_owned(),
+                track: after[0].item.uri.clone(),
+            },
+            None => Start::List(after.iter().map(|e| e.item.uri.clone()).collect()),
+        }
+    }
+
+    /// Makes a row of the queue play its song when it is pressed.
+    pub(super) fn plays_from_queue(
+        &self,
+        row: Stateful<Div>,
+        i: usize,
+        t: Theme,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let twice = self.settings.habits.double_click;
+        clickable(row, t).on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+            if !twice || e.click_count() >= 2 || e.is_keyboard() {
+                this.jump_to(i, cx);
+            }
+        }))
+    }
+
     pub(super) fn queue_page(&self, t: Theme, cx: &mut Context<Self>) -> AnyElement {
         let count = self.now.upcoming.len();
         let yours = (self.now.upcoming.iter())
@@ -244,7 +321,9 @@ impl Shell {
                             QueueSource::Context | QueueSource::Unknown => ("", t.muted),
                         };
                         let length = entry.item.duration_ms().map(clock).unwrap_or_default();
-                        row.px(px(24.0))
+                        let row = row.rounded(corner(10.0));
+                        this.plays_from_queue(row, i, t, cx)
+                            .px(px(24.0))
                             .flex()
                             .items_center()
                             .gap(px(16.0))
@@ -273,7 +352,7 @@ impl Shell {
                     .child(title("Queue"))
                     .child(label(note, t.muted))
                     .child(label(
-                        "Add a song with the plus in its row, a middle click or Q. Right-click an album or playlist to add all of it.",
+                        "Press a song to play it. Add more with the plus in a song's row, a middle click or Q.",
                         t.muted,
                     )),
             )

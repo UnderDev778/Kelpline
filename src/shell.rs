@@ -209,6 +209,8 @@ pub struct Shell {
     voice: Voice,
     small: Small,
     speakers: Speakers,
+    /// The song that was pressed in the queue, until the player is there.
+    jump: Option<String>,
     verses: Verses,
     /// Whether Kelpline is closing.
     ending: bool,
@@ -381,6 +383,7 @@ impl Shell {
             renewed: false,
             small: Small::default(),
             speakers: Speakers::default(),
+            jump: None,
             verses: Verses::default(),
             ending: false,
             handle: None,

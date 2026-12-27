@@ -135,10 +135,14 @@ adding plays.
 
 - Ctrl+J, the button in the player or the one on the card. The page has nothing but the
   words, 31 px and bold, with the sung line at two fifths of its height.
-- The sung line lights up word by word in the accent colour, with a soft light behind it.
+- The sung line lights up letter by letter in the accent colour, for as long as each word is
+  sung, and glows. A word that was just sung glows the most. The glow follows the look's own
+  setting for light. A soft light lies behind the line.
   Other lines are darker the further away they are. A long pause shows three dots.
 - The page glides to the next line. Scrolling stops that for four seconds. Pressing a line
   jumps to it in the song. With motion off, it moves at once.
+- A small control in the corner shifts the words by tenths of a second, for headphones that
+  are late. It stays that way.
 
 ## Devices
 

@@ -77,6 +77,8 @@ pub enum Ask {
     },
     /// Plays this one before going on with the list.
     Queue(Track),
+    /// Leaves out this many of the songs that follow, and plays the one after them.
+    Jump(usize),
     /// Puts a whole playlist or album of Spotify's in the player, which goes through it
     /// by itself.
     Open(String),
@@ -336,6 +338,10 @@ impl Player<'_> {
                 self.list = context;
                 let song = self.line.current();
                 return Ok(self.play(song));
+            }
+            Ask::Jump(over) => {
+                self.line.pass_over(over);
+                return Ok(self.go_on_to_next());
             }
             Ask::Queue(song) => {
                 self.line.push(song);

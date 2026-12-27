@@ -95,6 +95,13 @@ impl<S: Clone> LineUp<S> {
         self.current()
     }
 
+    /// Leaves out this many of the songs that follow.
+    pub fn pass_over(&mut self, count: usize) {
+        for _ in 0..count.min(self.upcoming().count()) {
+            self.forward();
+        }
+    }
+
     /// Goes back to the song before, or to the start of the first.
     pub fn back(&mut self) -> Option<S> {
         self.at = self.at.saturating_sub(1);
@@ -146,6 +153,18 @@ impl<S: Clone> LineUp<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn songs_can_be_passed_over() {
+        let mut line = LineUp::new(false, 7);
+        line.set(vec![1, 2, 3, 4], 0);
+        line.push(9);
+        // The third of 9, 2, 3, 4 was pressed.
+        line.pass_over(2);
+        assert_eq!(line.forward(), Some(3));
+        line.pass_over(50);
+        assert_eq!(line.current(), Some(4));
+    }
 
     #[test]
     fn the_queue_comes_before_the_list_and_the_list_can_start_again() {

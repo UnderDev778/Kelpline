@@ -1,5 +1,5 @@
-//! The words of the song, lit up as they are sung. Only the line that is sung moves, and
-//! only while the page is looked at, so this costs little.
+//! The words of the song, which glow as they are sung. Only the line that is sung moves,
+//! and only while the page is looked at, so this costs little.
 
 use std::{
     cell::{Cell, RefCell},
@@ -9,7 +9,8 @@ use std::{
 
 use gpui::{
     AnyElement, Context, Div, FontWeight, HighlightStyle, Hsla, ScrollEvent, SharedString,
-    StyledText, canvas, div, linear_color_stop, linear_gradient, prelude::*,
+    StyledText, TextAlign, TextRun, canvas, div, linear_color_stop, linear_gradient, point,
+    prelude::*,
 };
 use kelp_spotify::{
     lyrics::{self, Line, Lyrics},
@@ -18,7 +19,7 @@ use kelp_spotify::{
 
 use super::{
     Frame, Shell,
-    browse::Place,
+    browse::{Place, tip},
     search::lyrics_of,
     view::{actions, artists_of, button, label, title, title_of},
 };
@@ -39,8 +40,18 @@ const FRAME: Duration = Duration::from_millis(16);
 const FRAME_AWAY: Duration = Duration::from_millis(500);
 /// How long the page stays where the user has scrolled it to.
 const LEFT_ALONE: Duration = Duration::from_secs(4);
-/// A line is lit a little early, as people read ahead.
-const EARLY_MS: f64 = 180.0;
+/// The page goes to a line a little early, as people read ahead. The words wait for their
+/// time.
+const EARLY_MS: f64 = 260.0;
+/// How long a line takes to go dark after it was sung, and a word to calm down.
+const FADE_MS: f64 = 700.0;
+const CALM_MS: f64 = 900.0;
+/// The glow is the text itself, drawn faintly a few times around its place: how far away,
+/// how often, and how strongly.
+const HALO: [(f32, u32, f32); 3] = [(2.0, 8, 0.085), (5.0, 10, 0.042), (9.0, 12, 0.02)];
+/// One press on the timing, and the furthest it goes.
+const STEP_MS: i32 = 100;
+const MOST_MS: i32 = 3000;
 /// A pause that is long enough to be shown.
 const PAUSE_MS: f64 = 2500.0;
 const DOTS: &str = "\u{2022}  \u{2022}  \u{2022}";
@@ -65,6 +76,9 @@ pub(super) struct Verses {
     room: Rc<Cell<f32>>,
     /// The place in the text that is at the focus.
     at: f32,
+    /// The place in the song in milliseconds. It follows what the player says, without its
+    /// small jumps.
+    clock: f64,
     drawn: Option<Instant>,
     /// When the user last scrolled.
     scrolled: Option<Instant>,
@@ -84,23 +98,84 @@ fn line_at(lines: &[Line], ms: f64) -> Option<usize> {
         .checked_sub(1)
 }
 
-/// How far each word of a line is lit, as its place in the text and a part of 1. Nobody
-/// has noted the times of single words, so long ones take longer.
-fn words_lit(text: &str, part: f32) -> Vec<(std::ops::Range<usize>, f32)> {
-    let mut words = Vec::new();
-    let mut from = 0;
-    for piece in text.split_inclusive(' ') {
-        words.push(from..from + piece.len());
-        from += piece.len();
-    }
-    let total = text.len().max(1) as f32;
-    let lit = |word: &std::ops::Range<usize>| {
-        let (start, long) = (word.start as f32 / total, word.len() as f32 / total);
-        // Each word begins to glow while the one before it still does.
-        ease((part - start + 0.05) / (long + 0.06))
+/// How far a part of a line is lit, from 0 to 1, and how strongly it glows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Lit {
+    len: usize,
+    light: f32,
+    glow: f32,
+}
+
+/// The light on a line at this time. It goes through each word letter by letter, for as
+/// long as the word is sung.
+fn light_on(line: &Line, ms: f64) -> Vec<Lit> {
+    let mut parts: Vec<Lit> = Vec::new();
+    let mut add = |len: usize, light: f32, glow: f32| match parts.last_mut() {
+        Some(last) if last.light == light && last.glow == glow => last.len += len,
+        _ => parts.push(Lit { len, light, glow }),
     };
-    let words = words.into_iter();
-    words.map(|word| (word.clone(), lit(&word))).collect()
+    for word in &line.words {
+        let (from, to) = (word.from_ms as f64, word.to_ms as f64);
+        if ms <= from {
+            add(word.at.len(), 0.0, 0.0);
+            continue;
+        }
+        if ms >= to {
+            // A word that was just sung glows the most.
+            let calm = ease(((ms - to) / CALM_MS) as f32);
+            add(word.at.len(), 1.0, 1.0 - 0.45 * calm);
+            continue;
+        }
+        let part = ((ms - from) / (to - from)) as f32;
+        let text = &line.text[word.at.clone()];
+        let letters = text.chars().count() as f32;
+        for (i, letter) in text.chars().enumerate() {
+            let light = ease((part * (letters + 1.5) - i as f32) / 1.5);
+            add(letter.len_utf8(), light, light);
+        }
+    }
+    parts
+}
+
+/// The glow around the lit words, behind the text itself.
+fn halo(text: SharedString, lit: Vec<Lit>, color: Hsla, strength: f32) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, cx| {
+            let style = window.text_style();
+            let size = style.font_size.to_pixels(window.rem_size());
+            let tall = style.line_height_in_pixels(window.rem_size());
+            let dots = window.scale_factor();
+            for (far, times, alpha) in HALO {
+                let run = |part: &Lit| TextRun {
+                    len: part.len,
+                    font: style.font(),
+                    color: color.opacity((part.glow * alpha * strength).min(1.0)),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let runs: Vec<TextRun> = lit.iter().map(run).collect();
+                let width = Some(bounds.size.width);
+                let shaped =
+                    window
+                        .text_system()
+                        .shape_text(text.clone(), size, &runs, width, None);
+                let Ok(lines) = shaped else { return };
+                for turn in 0..times {
+                    let angle = std::f32::consts::TAU * turn as f32 / times as f32;
+                    // On whole dots the letters that are already drawn are used again.
+                    let on_dot = |v: f32| gpui::px((v * dots).round() / dots);
+                    let away = point(on_dot(far * angle.cos()), on_dot(far * angle.sin()));
+                    let mut origin = bounds.origin + away;
+                    for line in &lines {
+                        let _ = line.paint(origin, tall, TextAlign::Left, None, window, cx);
+                        origin.y += line.size(tall).height;
+                    }
+                }
+            }
+        },
+    )
 }
 
 fn between(from: Hsla, to: Hsla, part: f32) -> Hsla {
@@ -120,13 +195,19 @@ impl Verses {
         self.heights.borrow().iter().take(line).sum()
     }
 
+    /// Goes on by the time that passed. Players tell their place now and then, and each time
+    /// it is off by a little, so it is only drawn towards that.
+    fn keep_time(&mut self, told: f64, passed_ms: f64) {
+        let expected = self.clock + passed_ms;
+        let off = told - expected;
+        self.clock = match off.abs() > 200.0 {
+            true => told,
+            false => expected + off * 0.08,
+        };
+    }
+
     /// Glides towards the sung line, unless the user is reading elsewhere.
-    fn glide(&mut self, sung: Option<usize>, smoothly: bool) {
-        let now = Instant::now();
-        let passed = self
-            .drawn
-            .replace(now)
-            .map_or(1.0, |last| (now - last).as_secs_f32());
+    fn glide(&mut self, sung: Option<usize>, passed: f32, smoothly: bool) {
         if self.scrolled.is_some_and(|at| at.elapsed() < LEFT_ALONE) {
             return;
         }
@@ -225,12 +306,20 @@ impl Shell {
             .scrolled
             .is_some_and(|at| at.elapsed() < LEFT_ALONE);
         self.verses.running = open && (self.now.is_playing() || reading);
+        let now = Instant::now();
+        let last = self.verses.drawn.replace(now);
+        let passed = last.map_or(1.0, |last| (now - last).as_secs_f32());
+        if let Some((told, _)) = self.now.progress(now_ms()) {
+            let moving = if self.now.is_playing() { 1000.0 } else { 0.0 };
+            self.verses.keep_time(told, f64::from(passed) * moving);
+        }
         if !self.verses.running {
+            cx.emit(Frame);
             return None;
         }
         let gently = self.settings.look.movement != Movement::Off;
-        let sung = self.sung().map(|(line, _)| line);
-        self.verses.glide(sung, gently);
+        let sung = self.sung();
+        self.verses.glide(sung, passed, gently);
         cx.emit(Frame);
         Some(match (self.speakers.away, gently) {
             (true, _) => FRAME_AWAY,
@@ -239,31 +328,37 @@ impl Shell {
         })
     }
 
-    /// The line that is sung now, and how much of it is over.
-    fn sung(&self) -> Option<(usize, f32)> {
+    /// The place in the song that the words are for, with what the user has set.
+    fn sung_at(&self) -> f64 {
+        self.verses.clock + f64::from(self.settings.habits.words_early_ms)
+    }
+
+    /// The line that is sung now.
+    fn sung(&self) -> Option<usize> {
         let Found::Timed(lines) = &self.verses.found else {
             return None;
         };
-        let (at, length) = self.now.progress(now_ms())?;
-        let at = at + EARLY_MS;
-        let line = line_at(lines, at)?;
-        let start = lines[line].at_ms as f64;
-        let end = lines.get(line + 1).map_or(length, |next| next.at_ms as f64);
-        // Most lines are over a little before the next one begins.
-        let sung = ((end - start) * 0.9).clamp(300.0, 9000.0);
-        Some((line, ((at - start) / sung) as f32))
+        line_at(lines, self.sung_at() + EARLY_MS)
     }
 
     fn verse(
         &self,
         i: usize,
-        line: &Line,
-        sung: Option<(usize, f32)>,
+        lines: &[Line],
+        now: Option<usize>,
         t: Theme,
         cx: &Context<Self>,
     ) -> Div {
-        let now = sung.map(|(line, _)| line);
-        let part = sung.filter(|(line, _)| *line == i).map(|(_, part)| part);
+        let (line, ms) = (&lines[i], self.sung_at());
+        // The line before is still glowing when the page goes on to the next.
+        let left = now
+            .and_then(|now| lines.get(now))
+            .map_or(0.0, |line| (ms + EARLY_MS - line.at_ms as f64) / FADE_MS);
+        let hold = match now {
+            Some(now) if now == i => 1.0,
+            Some(now) if now == i + 1 => 1.0 - ease(left as f32),
+            _ => 0.0,
+        };
         let ahead = now.is_none_or(|now| i > now);
         let far = now.map_or(i, |now| i.abs_diff(now)) as f32;
         // The further away, the darker, so that the eye stays where it belongs.
@@ -274,20 +369,35 @@ impl Shell {
             true => DOTS.into(),
             false => line.text.clone().into(),
         };
-        let words = match part {
-            Some(part) => {
-                let words = words_lit(&text, part).into_iter().map(|(range, lit)| {
-                    let color = between(t.text.opacity(0.42), bright, lit);
-                    let style = HighlightStyle {
-                        color: Some(color),
-                        ..HighlightStyle::default()
-                    };
-                    (range, style)
-                });
-                StyledText::new(text).with_highlights(words.collect::<Vec<_>>())
-            }
-            None => StyledText::new(text),
+        let mut lit = if hold > 0.0 {
+            light_on(line, ms)
+        } else {
+            Vec::new()
         };
+        for part in &mut lit {
+            part.light *= hold;
+            part.glow *= hold;
+        }
+        let mut from = 0;
+        let highlights: Vec<_> = lit
+            .iter()
+            .map(|part| {
+                let range = from..from + part.len;
+                from = range.end;
+                let style = HighlightStyle {
+                    color: Some(between(quiet, bright, part.light)),
+                    ..HighlightStyle::default()
+                };
+                (range, style)
+            })
+            .collect();
+        let strength = f32::from(self.settings.look.glow.min(100)) / 100.0;
+        let glows = strength > 0.0 && lit.iter().any(|part| part.glow > 0.0);
+        let halo = glows.then(|| {
+            let color = t.signal;
+            halo(text.clone(), lit, color, 0.35 + 0.65 * strength)
+        });
+        let words = StyledText::new(text).with_highlights(highlights);
         let heights = self.verses.heights.clone();
         let measure = canvas(
             move |bounds, _, _| {
@@ -297,16 +407,20 @@ impl Shell {
             },
             |_, _, _, _| {},
         );
-        // A light behind the line that comes up with it.
-        let glow = part.map(|part| {
-            let strength = 0.2 * ease(part * 4.0);
+        // A light behind the line that comes and goes with it.
+        let arrives = if now == Some(i) {
+            ease(left as f32 * 2.5)
+        } else {
+            hold
+        };
+        let light = (arrives > 0.0 && hold > 0.0).then(|| {
             div()
                 .absolute()
                 .inset_0()
                 .rounded(corner(18.0))
                 .bg(linear_gradient(
                     90.0,
-                    linear_color_stop(t.signal.opacity(strength), 0.0),
+                    linear_color_stop(t.signal.opacity(0.13 * arrives), 0.0),
                     linear_color_stop(t.signal.opacity(0.0), 0.8),
                 ))
         });
@@ -316,7 +430,7 @@ impl Shell {
             .w_full()
             .flex_none()
             .child(measure.absolute().size_full())
-            .children(glow)
+            .children(light)
             .child(
                 div()
                     .id(("verse", i))
@@ -324,13 +438,78 @@ impl Shell {
                     .py(px(GAP))
                     .text_color(quiet)
                     .cursor_pointer()
-                    .hover(|s| s.text_color(t.text))
+                    // On the sung line, the words to come would outshine the sung ones.
+                    .when(now != Some(i), |line| line.hover(|s| s.text_color(t.text)))
                     .on_click(cx.listener(move |this, _, _, _| {
                         this.verses.scrolled = None;
                         this.tell(Command::Seek { position_ms: at });
                     }))
-                    .child(words),
+                    .child(
+                        div()
+                            .relative()
+                            .children(halo.map(|halo| div().absolute().inset_0().child(halo)))
+                            .child(words),
+                    ),
             )
+    }
+
+    fn shift_words(&mut self, by: i32, cx: &mut Context<Self>) {
+        let early = &mut self.settings.habits.words_early_ms;
+        *early = (*early + by).clamp(-MOST_MS, MOST_MS);
+        self.save_soon(cx);
+        self.run_lyrics(cx);
+        cx.notify();
+    }
+
+    /// Headphones without a cable can be late, and then the words are early.
+    fn timing(&self, t: Theme, cx: &Context<Self>) -> impl IntoElement {
+        let early = self.settings.habits.words_early_ms;
+        let shown = match early {
+            0 => "Timing".to_owned(),
+            ms => format!("{:+.1} s", f64::from(ms) / 1000.0),
+        };
+        let press = |id, sign: &'static str, about, by: i32| {
+            div()
+                .id(id)
+                .tab_index(0)
+                .size(px(30.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .hover(|s| s.bg(t.raised))
+                .focus_visible(|s| s.bg(t.raised))
+                .tooltip(tip(about, t))
+                .on_click(cx.listener(move |this, _, _, cx| this.shift_words(by, cx)))
+                .child(label(sign, t.text))
+        };
+        div()
+            .id("timing")
+            .absolute()
+            .top(px(12.0))
+            .right(px(16.0))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .px(px(4.0))
+            .rounded_full()
+            .bg(t.sheet.opacity(0.55))
+            .opacity(0.6)
+            .hover(|s| s.opacity(1.0))
+            .child(press(
+                "words-later",
+                "\u{2212}",
+                "The words come too early",
+                -STEP_MS,
+            ))
+            .child(label(shown, t.muted).min_w(px(48.0)).text_center())
+            .child(press(
+                "words-earlier",
+                "+",
+                "The words come too late",
+                STEP_MS,
+            ))
     }
 
     pub(super) fn lyrics_page(&self, t: Theme, cx: &Context<Self>) -> AnyElement {
@@ -405,7 +584,7 @@ impl Shell {
                         }
                         return div();
                     }
-                    self.verse(i, line, sung, t, cx)
+                    self.verse(i, lines, sung, t, cx)
                 });
                 let room = self.verses.room.clone();
                 let top = room.get() * FOCUS - self.verses.at;
@@ -446,6 +625,7 @@ impl Shell {
                             .children(verses)
                             .child(label("From LRCLIB", t.muted).px(px(20.0)).mt(px(24.0))),
                     )
+                    .child(self.timing(t, cx))
                     .into_any_element()
             }
         }
@@ -455,12 +635,14 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kelp_spotify::lyrics::Word;
 
     #[test]
     fn the_sung_line_is_found() {
         let line = |at_ms| Line {
             at_ms,
             text: "la".to_owned(),
+            words: Vec::new(),
         };
         let lines = [line(1000), line(2000), line(5000)];
         let at = |ms| line_at(&lines, ms);
@@ -471,26 +653,56 @@ mod tests {
         assert_eq!(line_at(&[], 5.0), None);
     }
 
+    fn sung() -> Line {
+        let word = |at, from_ms, to_ms| Word { at, from_ms, to_ms };
+        Line {
+            at_ms: 1000,
+            text: "ăi la".to_owned(),
+            words: vec![word(0..4, 1000, 1400), word(4..6, 2000, 2200)],
+        }
+    }
+
     #[test]
-    fn words_light_up_one_after_the_other() {
-        let text = "one little word";
-        let lit = |part| {
-            words_lit(text, part)
-                .into_iter()
-                .map(|(_, lit)| lit)
-                .collect::<Vec<_>>()
-        };
-        assert!(lit(-1.0).iter().all(|l| *l == 0.0));
-        assert!(lit(1.1).iter().all(|l| *l == 1.0));
-        let half = lit(0.5);
-        assert!(
-            half[0] == 1.0 && half[1] > 0.0 && half[1] < 1.0 && half[2] == 0.0,
-            "{half:?}"
+    fn words_light_up_when_they_are_sung() {
+        let line = sung();
+        let lights = |ms| light_on(&line, ms);
+        assert_eq!(
+            lights(900.0),
+            [Lit {
+                len: 6,
+                light: 0.0,
+                glow: 0.0
+            }]
         );
-        let ranges: Vec<_> = words_lit("ăi ţa", 0.0)
-            .into_iter()
-            .map(|(r, _)| r)
-            .collect();
-        assert!(ranges.iter().all(|r| "ăi ţa".get(r.clone()).is_some()));
+        // Between the two words nothing moves on.
+        let between = lights(1400.0);
+        assert_eq!(
+            (between.len(), between[0].light, between[1].light),
+            (2, 1.0, 0.0)
+        );
+        let done = lights(9000.0);
+        assert!(done.iter().all(|part| part.light == 1.0 && part.glow < 1.0));
+        // Every part ends where a letter does, or drawing it would fail.
+        for ms in (900..2400).step_by(7) {
+            let mut at = 0;
+            for part in lights(f64::from(ms)) {
+                at += part.len;
+                assert!(line.text.is_char_boundary(at));
+            }
+            assert_eq!(at, line.text.len());
+        }
+    }
+
+    #[test]
+    fn small_corrections_do_not_make_the_words_jump() {
+        let mut verses = Verses {
+            clock: 1000.0,
+            ..Verses::default()
+        };
+        verses.keep_time(1096.0, 16.0);
+        assert!((1016.0..1030.0).contains(&verses.clock));
+        // Someone jumped in the song.
+        verses.keep_time(60_000.0, 16.0);
+        assert_eq!(verses.clock, 60_000.0);
     }
 }

@@ -713,6 +713,8 @@ pub struct Habits {
     pub double_click: bool,
     pub skip_explicit: bool,
     pub blocked: Vec<Blocked>,
+    /// How much earlier lyrics are shown, in milliseconds.
+    pub words_early_ms: i32,
 }
 
 impl Default for Habits {
@@ -723,6 +725,7 @@ impl Default for Habits {
             double_click: false,
             skip_explicit: false,
             blocked: Vec::new(),
+            words_early_ms: 0,
         }
     }
 }

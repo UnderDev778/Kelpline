@@ -36,6 +36,8 @@ pub enum Ask {
     },
     /// Plays this one before going on with the list.
     Queue(Arc<FileSong>),
+    /// Leaves out this many of the songs that follow, and plays the one after them.
+    Jump(usize),
 }
 
 /// How often the end of a song is looked for while it plays.
@@ -170,6 +172,10 @@ impl Playing {
                 } else {
                     Ok(())
                 }
+            }
+            Ask::Jump(over) => {
+                self.line.pass_over(over);
+                self.next(true)
             }
             Ask::Command(command) => self.command(command),
         }

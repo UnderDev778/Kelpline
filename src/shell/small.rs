@@ -139,6 +139,11 @@ impl Small {
         self.line.is_some()
     }
 
+    /// Plays the song at this place of the queue.
+    pub fn jump(&self, to: usize) {
+        self.ask(Ask::Jump(to));
+    }
+
     fn ask(&self, ask: Ask) {
         if let Some(line) = &self.line {
             line.ask(ask);
