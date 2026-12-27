@@ -15,6 +15,12 @@ An unofficial, native music player for Windows that also plays your own files.</
 - **Complete.** Your own music files, and Spotify with search, playlists, albums, artists,
   liked songs and the queue. Sorting, finding a song in a list, a mini player, a sleep
   timer, media keys and shortcuts.
+- **Sing along.** The words of the song light up as they are sung. Press a line to jump
+  there.
+- **Finds you music.** Without a key, the home page suggests songs that go with what you
+  heard and liked, and shows what is popular in your country.
+- **On any device.** With a connected account, move the music to your phone, television or
+  speaker and steer it from Kelpline.
 - **Loud.** An equaliser with ready-made sounds, and volume up to 400% that doesn't
   distort. Both need [Equalizer APO](https://sourceforge.net/projects/equalizerapo/),
   which is free.
@@ -26,9 +32,10 @@ An unofficial, native music player for Windows that also plays your own files.</
 ## Get it
 
 1. Download `Kelpline.exe` from the **Releases** page on the right.
-2. Open it and press **Set it all up for me**. It finds your music, gets Spotify ready and
-   adds itself to the Start menu. Or press **Next** and choose everything yourself. There is
-   nothing to install. Windows can remove it like any other app.
+2. Open it, choose whether you want it in the Start menu, on the desktop or opened with
+   Windows, and press **Set it all up for me**. It finds your music and gets Spotify ready.
+   Or press **Next** and choose everything yourself. Windows can remove it like any other
+   app.
 
 Windows may say that it doesn't know the program, because it isn't signed. Press
 **More info** and then **Run anyway**, or [build it yourself](docs/GUIDE.md#build-it-yourself).

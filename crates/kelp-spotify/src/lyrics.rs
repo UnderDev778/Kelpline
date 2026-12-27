@@ -93,7 +93,8 @@ fn best(found: Vec<Entry>, seconds: f64) -> Option<Lyrics> {
 }
 
 fn ask(what: &str, query: &[(&str, &str)]) -> Result<Option<String>, String> {
-    let offline = |e: ureq::Error| format!("The lyrics can't be reached: {e}");
+    let offline =
+        |_: ureq::Error| "The words can't be loaded. Check your internet connection.".to_owned();
     let mut request = AGENT.get(format!("{}/api/{what}", base()));
     for (name, value) in query {
         request = request.query(name, value);

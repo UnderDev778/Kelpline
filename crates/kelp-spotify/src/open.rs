@@ -701,8 +701,8 @@ const TOO_MANY: &str = "That was a lot of searching. Wait a moment and try again
 const NO_MATCHES: &str = "The songs couldn't be looked up on Spotify just now. Try again later.";
 const IN_THE_PLAYER: &str = "Press Play. Spotify's player at the side shows the songs.";
 
-fn offline(problem: &impl std::fmt::Display) -> ApiError {
-    ApiError::Session(format!("The search can't be reached: {problem}"))
+fn offline(_problem: &ureq::Error) -> ApiError {
+    ApiError::Session("The search can't be reached. Check your internet connection.".to_owned())
 }
 
 fn rest_of<T>(mut items: Vec<T>, offset: usize) -> Result<Page<T>, ApiError> {

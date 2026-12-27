@@ -131,6 +131,22 @@ menu. The button over a list adds what the list shows, up to 100 songs. Albums a
 playlists have a menu of their own with the right mouse button. If nothing is loaded,
 adding plays.
 
+## Lyrics
+
+- Ctrl+J, the button in the player or the one on the card. The page has nothing but the
+  words, 31 px and bold, with the sung line at two fifths of its height.
+- The sung line lights up word by word in the accent colour, with a soft light behind it.
+  Other lines are darker the further away they are. A long pause shows three dots.
+- The page glides to the next line. Scrolling stops that for four seconds. Pressing a line
+  jumps to it in the song. With motion off, it moves at once.
+
+## Devices
+
+- The button beside the volume opens a list: this PC first, then the others with a picture
+  of what they are. The one that plays has the accent colour and a tick.
+- While another device plays, its name is in the player in place of the quality, and the
+  button shows its picture.
+
 ## Equaliser
 
 Opens from the player or with Ctrl+E, over the page. Sixteen ready-made sounds and ten

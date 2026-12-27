@@ -122,6 +122,7 @@ impl Shell {
                     this.speakers.elsewhere = Some(to);
                     this.shape_sound(cx);
                     this.follow_elsewhere(cx);
+                    this.ask_what_comes(cx);
                 }
                 Some(Err(problem)) => this.report(problem, cx),
                 None => {}
@@ -206,8 +207,13 @@ impl Shell {
                 }
                 self.speakers.quiet = 0;
                 self.speakers.elsewhere = Some(speaker);
+                let before = self.now.item().map(|item| item.uri.clone());
                 let event = Event::PlaybackState(Box::new(state));
                 self.hear(FromPlayer::Elsewhere(event), cx);
+                let same = before == self.now.item().map(|item| item.uri.clone());
+                if !same || !followed {
+                    self.ask_what_comes(cx);
+                }
                 true
             }
             Some(Ok(Some(_))) => {
@@ -230,6 +236,29 @@ impl Shell {
                 followed
             }
         }
+    }
+
+    /// What comes next on the other device. That only changes with the song.
+    fn ask_what_comes(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client() else { return };
+        let turn = self.speakers.turn;
+        cx.spawn(async move |this, cx| {
+            let coming = cx
+                .background_spawn(async move { client.account().map(|c| c.coming()) })
+                .await;
+            this.update(cx, |this, cx| {
+                if this.speakers.turn == turn && this.speakers.elsewhere.is_some() {
+                    let event = Event::QueueChanged {
+                        previous: Vec::new(),
+                        // The queue of this PC would be wrong here.
+                        upcoming: coming.and_then(Result::ok).unwrap_or_default(),
+                    };
+                    this.hear(FromPlayer::Elsewhere(event), cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// What Kelpline's own player says is only of interest while it is the one that plays.

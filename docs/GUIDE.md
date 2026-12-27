@@ -73,6 +73,18 @@ To see your playlists and search in Kelpline as well, a friend with Premium has 
 you to their app (**User Management** in the dashboard) and send you its client ID.
 Songs you press then open in Spotify's app.
 
+## Lyrics
+
+Press Ctrl+J or the lyrics button in the player. The words come from
+[LRCLIB](https://lrclib.net), where anyone can add them, so some songs have none, or only
+without times. Press a line to jump there.
+
+## Play on your phone or television
+
+With a connected account, press the devices button beside the volume. Open Spotify on the
+other device first, so that it is in the list. Kelpline then steers it. Choose **This PC** to
+bring the music back. The small player for Free accounts plays on this PC only.
+
 ## Louder, and the equaliser
 
 Spotify's terms don't let apps change its sound. Windows can, with a free program

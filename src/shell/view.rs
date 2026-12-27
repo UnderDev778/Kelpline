@@ -713,24 +713,26 @@ impl Shell {
             .child(
                 div()
                     .mt(px(14.0))
+                    .font_family(title_font())
+                    .text_size(px(23.0))
+                    .line_height(px(27.0))
+                    .font_weight(FontWeight::EXTRA_BOLD)
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .child(title_of(item)),
+            )
+            .child(
+                div()
+                    .mt(px(4.0))
                     .flex()
-                    .gap(px(8.0))
+                    .items_center()
+                    .gap(px(4.0))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .child(
-                                div()
-                                    .font_family(title_font())
-                                    .text_size(px(23.0))
-                                    .line_height(px(27.0))
-                                    .font_weight(FontWeight::EXTRA_BOLD)
-                                    .line_clamp(2)
-                                    .child(title_of(item)),
-                            )
-                            .child(
                                 self.names(("now-artist", 0), &artists, t, cx)
-                                    .mt(px(4.0))
                                     .text_size(px(16.0))
                                     .line_height(px(21.0)),
                             )
@@ -741,14 +743,8 @@ impl Shell {
                                     .text_color(t.muted),
                             ),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_none()
-                            .children(link)
-                            .child(words),
-                    ),
+                    .child(words)
+                    .children(link),
             );
         let song = appear(song, format!("song {}", item.uri));
         if !self.settings.look.up_next {

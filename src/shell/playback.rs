@@ -17,7 +17,7 @@ use souvlaki::{MediaControlEvent, SeekDirection};
 use super::{Account, Link, Shell, view::title_of};
 use crate::{
     player::now_ms,
-    settings::{Blocked, Last, Loudness, Sound},
+    settings::{Blocked, Last, Loudness, Sound, jot},
 };
 
 /// Gives up on a list in which nothing may be played.
@@ -502,6 +502,7 @@ impl Shell {
 
     /// Tells the user about a problem. A session that has ended needs a sign-in.
     pub(super) fn report(&mut self, problem: ApiError, cx: &mut Context<Self>) {
+        jot(&format!("{problem:?}"));
         match problem {
             ApiError::Unauthorized => self.fail(problem.to_string(), cx),
             _ => self.announce(problem.to_string(), cx),

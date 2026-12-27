@@ -3,8 +3,13 @@
 Kelpline has no server, no account of its own, no ads and no statistics. Its makers get
 nothing from you.
 
-**What it talks to.** Spotify, for signing in, your library, covers and playing, and the two
-services under "Listening without a key" if you use that. Nothing else is contacted unless you press a link that says so, which opens in your browser.
+**What it talks to.** Spotify, for signing in, your library, covers and playing. LRCLIB, when
+you open the lyrics. The services under "Listening without a key", if you use that. Nothing
+else is contacted unless you press a link that says so, which opens in your browser.
+
+**Lyrics.** Only while the lyrics are open, the name, artist, album and length of the song
+that plays go to [LRCLIB](https://lrclib.net), an open collection. It isn't told who you
+are, but sees your internet address.
 
 **What it reads from your Spotify account.** Your name and picture, playlists, liked
 songs, and recent and favourite songs, to show them to you. It changes your library only
@@ -20,6 +25,7 @@ copy, to notice the client ID and the key. Nothing else that you copy is kept or
 | The client ID and the sign-in from Spotify | Windows' Credential Manager |
 | Settings, the last song and position, blocked songs | `%LOCALAPPDATA%\Kelpline\settings.json` |
 | Liked songs, playlists and history of people without a key | `%LOCALAPPDATA%\Kelpline\library.json` |
+| The last suggestions for people without a key | `%LOCALAPPDATA%\Kelpline\picks.json` |
 | Which music files you have, and what their tags say | `%LOCALAPPDATA%\Kelpline\files.json` |
 | Reasons for failed starts, without names or keys | `%LOCALAPPDATA%\Kelpline\problems.log` |
 | Spotify's player, and what it keeps for itself | `%LOCALAPPDATA%\Kelpline\player` and `%LOCALAPPDATA%\soloist` |
@@ -32,6 +38,11 @@ into the search goes to Apple's open song search (`itunes.apple.com`). The names
 songs that are found go to ListenBrainz (`labs.api.listenbrainz.org`), which knows where
 they are on Spotify. Covers come from Apple. Neither is told who you are, but as with every
 website they see your internet address.
+
+For the suggestions on the home page, the names of up to twelve songs that you heard or
+liked go to ListenBrainz, which knows what other people play together with them. The country
+that is set in Windows goes to Apple (`rss.applemarketingtools.com`), for what is popular
+there. This happens at most every six hours, and the answer is kept in a file.
 
 Spotify's own player and its page for signing in are shown inside Kelpline and work as in a
 browser. You type your password on Spotify's page, and Kelpline doesn't see it. From the

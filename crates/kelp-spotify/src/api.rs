@@ -15,7 +15,7 @@ use crate::{
         client::DEVICE_NAME,
         protocol::{
             Command, Cover, Decorations, Entity, Identity, Options, PlaybackInfo, PlaybackState,
-            Position, Related, RepeatMode, Status, VisualIdentity,
+            Position, QueueEntry, QueueSource, Related, RepeatMode, Status, VisualIdentity,
         },
     },
 };
@@ -56,7 +56,8 @@ pub enum ApiError {
     Status(u16),
     #[error("Spotify sent a reply Kelpline couldn't read.")]
     BadReply,
-    #[error("Couldn't reach Spotify: {0}")]
+    /// What exactly went wrong is for the log, as few people could do anything with it.
+    #[error("Spotify can't be reached. Check your internet connection.")]
     Network(String),
     #[error("{0}")]
     Session(String),
@@ -676,6 +677,18 @@ impl Client {
         Ok(reply.into_elsewhere())
     }
 
+    /// What comes after the song that plays there.
+    pub fn coming(&self) -> Result<Vec<QueueEntry>, ApiError> {
+        let reply: Coming = self.get("me/player/queue", &[])?;
+        let songs = reply.queue.into_iter().filter_map(RawTrack::into_track);
+        let entries = songs.enumerate().map(|(i, song)| QueueEntry {
+            uid: format!("there {i}"),
+            source: QueueSource::Context,
+            item: song.to_entity(),
+        });
+        Ok(entries.collect())
+    }
+
     /// Gives another device one of the commands of Kelpline's own player.
     pub fn steer(&self, id: &str, command: &Command) -> Result<(), ApiError> {
         let nothing = json!({});
@@ -1132,6 +1145,12 @@ impl Device {
             name: self.name,
         })
     }
+}
+
+#[derive(Deserialize)]
+struct Coming {
+    #[serde(default)]
+    queue: Vec<RawTrack>,
 }
 
 /// What Spotify says about whatever plays.

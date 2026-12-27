@@ -16,13 +16,13 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\common.ps1"
 # Where the button for the Start menu is.
-$install = 700, 661; $withWindows = 585, 495
+$install = 617, 662; $withWindows = 585, 495
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 # Where the first page has the terms and the way without Premium.
 $own = 880, 495; $through = 885, 600; $terms = 895, 812
 # Where things are in the welcome.
 $next = 1090, 745; $dark = 182, 230; $light = 318, 205; $compact = 258, 238; $folder = 890, 232
-$press = 230, 468; $listen = 215, 505
+$press = 220, 428; $listen = 215, 505
 $boost = "$WorkDir\apo"
 $ours = "$boost\kelpline.txt"
 function Test-Saved([scriptblock] $holds) { Wait-Until { try { & $holds (Read-Settings) } catch { $false } } 4000 }
@@ -41,7 +41,7 @@ function Push-Menu([int] $down) {
     Push-Click 560 (315 + $down) 500
 }
 # In the middle of what the small player's pages have to press.
-$speakers = 1076, 755; $here = 1000, 560; $phone = 1000, 620; $leave = 862, 350; $signIn = 362, 199; $artist = 1022, 390; $album = 1040, 410; $box = 340, 38; $song = 560, 330; $end = 1185, 712; $player = 560; $tuner = 1001, 752; $card = 1077, 752
+$speakers = 1076, 755; $here = 1000, 552; $phone = 1000, 606; $leave = 862, 350; $signIn = 362, 144; $artist = 1022, 390; $album = 1040, 410; $box = 340, 38; $song = 560, 330; $end = 1185, 712; $player = 560; $tuner = 962, 747; $card = 1077, 752
 $boosted = @{ Size = '1280x1000'; Settings = @{ sound = @{ most = 200 } }; Environment = @{ KELPLINE_CHECK_BOOST = $boost } }
 
 if ($Parts -contains 1) {

@@ -53,7 +53,8 @@ pub enum AuthError {
     Refused(String),
     #[error("Spotify sent a reply Kelpline couldn't read.")]
     BadReply,
-    #[error("Couldn't reach Spotify: {0}")]
+    /// What exactly went wrong is for the log, as few people could do anything with it.
+    #[error("Spotify can't be reached. Check your internet connection.")]
     Network(String),
     #[error("Couldn't use Windows Credential Manager: {0}")]
     Credentials(#[from] keyring::Error),

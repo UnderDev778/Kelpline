@@ -2,8 +2,8 @@
 //! or a song's dots.
 
 use gpui::{
-    AnyElement, ClipboardItem, Context, Pixels, Point, SharedString, anchored, deferred, div,
-    prelude::*,
+    Anchor, AnyElement, ClipboardItem, Context, Pixels, Point, SharedString, anchored, deferred,
+    div, point, prelude::*,
 };
 use kelp_spotify::{
     about::is_playable,
@@ -124,6 +124,11 @@ impl Shell {
             page: Page::Main,
         });
         cx.notify();
+    }
+
+    pub(super) fn has_speaker_menu(&self) -> bool {
+        let about = self.menu.as_ref().map(|menu| &menu.about);
+        matches!(about, Some(About::Speakers))
     }
 
     /// Returns whether there was a menu to close.
@@ -361,10 +366,14 @@ impl Shell {
                 this.close_menu(cx);
             }))
             .child(list);
-        let placed = anchored()
-            .position(menu.at)
-            .snap_to_window_with_margin(px(12.0))
-            .child(sheet);
+        let placed = match menu.about {
+            // Above the player, so that nothing in it is covered.
+            About::Speakers => anchored()
+                .anchor(Anchor::BottomRight)
+                .position(menu.at + point(px(130.0), px(-60.0))),
+            _ => anchored().position(menu.at),
+        };
+        let placed = placed.snap_to_window_with_margin(px(12.0)).child(sheet);
         Some(deferred(placed).with_priority(1).into_any_element())
     }
 

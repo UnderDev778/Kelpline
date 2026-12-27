@@ -100,6 +100,27 @@ work the same.
 - Addresses that aren't Spotify's begin with `open:`.
 - `shelf.rs` keeps liked songs, playlists and what was heard in `library.json`.
 
+`open/picks.rs` suggests music there. ListenBrainz tells which songs people play together with
+the twelve that say most about someone's taste, Apple has the covers, and the songs take
+turns so that no single one decides everything. Artists that few people elsewhere listen to
+have no such data; then their other songs are taken. Someone new gets Apple's charts of
+their country. The answer is kept in `picks.json` for six hours.
+
+## Lyrics
+
+Spotify has no lyrics for apps. `lyrics.rs` asks LRCLIB for the exact recording, and else
+takes the one that is at most four seconds longer or shorter. The page (`shell/lyrics.rs`)
+knows when a line begins, but not when a word does: words are lit in turn, and longer ones
+take longer. Only this page is drawn for it, 60 times a second at most, and only while it is
+open and music plays.
+
+## Devices
+
+`shell/speakers.rs` lists what Spotify can play on and moves the music there. While another
+device plays, Spotify is asked every 2.5 seconds what is on (10 in the background), the
+answer is put in the words of Kelpline's own player, and every command goes to that device.
+The own player isn't listened to until it says that it plays again.
+
 ## Spotify's small player
 
 - It is Spotify's player for websites (`open.spotify.com/embed`), as a page of its own.

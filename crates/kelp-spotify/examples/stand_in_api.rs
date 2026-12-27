@@ -477,6 +477,9 @@ fn answer(port: u16, url: &Url) -> Option<Value> {
             {"id": "television", "name": "Living room", "type": "TV", "is_active": false},
             {"id": "standin", "name": "Kelpline", "type": "Computer", "is_active": false}
         ]}),
+        "me/player/queue" => {
+            json!({"currently_playing": track(port, 8), "queue": (9..14).map(|n| track(port, n)).collect::<Vec<_>>()})
+        }
         "me/player" => {
             let there = PLACE.lock().expect("the place is usable").clone()?;
             let name = if there == "television" {

@@ -437,16 +437,18 @@ impl Shell {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))
         });
         let there = self.speakers.elsewhere.as_ref();
-        let speakers = Self::control(
-            "speakers",
-            there.map_or(icon::devices, |there| picture_of(there.kind)),
-            "Play on another device",
-            36.0,
-            true,
-            there.is_some(),
-            t,
-        )
-        .on_click(cx.listener(|this, e: &ClickEvent, _, cx| this.open_speakers(e.position(), cx)));
+        let open = self.has_speaker_menu();
+        let picture = there.map_or(icon::devices, |there| picture_of(there.kind));
+        let lit = there.is_some() || open;
+        let color = if lit { t.signal } else { t.text };
+        let icon = glyph(picture, 36.0 * 0.6, color);
+        let speakers = Self::round("speakers", icon, 36.0, true, lit, t)
+            .hover(|s| s.bg(t.raised))
+            // It would lie over the list.
+            .when(!open, |b| b.tooltip(tip("Play on another device", t)))
+            .on_click(
+                cx.listener(|this, e: &ClickEvent, _, cx| this.open_speakers(e.position(), cx)),
+            );
         let speakers = self.has_speakers().then_some(speakers);
         let shown = self.settings.look.card != Card::Hidden;
         let card = Self::control("card", icon::card, "Now playing card", 36.0, true, shown, t)
