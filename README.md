@@ -1,7 +1,8 @@
 <p align="center"><img src="assets/logo.png" width="96" alt=""></p>
 <h1 align="center">Kelpline</h1>
-<p align="center"><b>Spotify, rewritten in Rust, with much better performance.</b><br>
-An unofficial, native music player for Windows that also plays your own files.</p>
+<p align="center"><b>The music player your game won't notice.</b><br>
+An unofficial music player for Windows, written in Rust. It works with your Spotify account
+and also plays your own files.</p>
 
 ![A playlist in Kelpline](design/shots/playlist.png)
 
