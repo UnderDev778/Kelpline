@@ -16,6 +16,11 @@ fn main() {
             Ok(None) => "none".to_owned(),
             Err(problem) => problem,
         };
-        println!("{} - {}: {found}, {:.1?}", song[0], song[1], start.elapsed());
+        println!(
+            "{} - {}: {found}, {:.1?}",
+            song[0],
+            song[1],
+            start.elapsed()
+        );
     }
 }
