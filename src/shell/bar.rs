@@ -10,31 +10,35 @@ use kelp_spotify::soloist::protocol::{Command, RepeatMode};
 use super::{
     Link, SPOTIFY_APP, Shell,
     browse::{Place, tip, two_lines},
+    options::Section,
     speakers::picture_of,
     view::{Measured, artists_of, button, glyph, label, title_of},
 };
 use crate::{
     assets::icon,
     player::{clock, now_ms},
-    settings::Card,
-    shape::px,
+    settings::{Card, Line},
+    shape::{px, shape},
     theme::Theme,
 };
 
-/// The least the player needs for each of these to be shown.
-const HEART_FROM: f32 = 500.0;
-const VOLUME_FROM: f32 = 600.0;
-const TUNER_FROM: f32 = 640.0;
-const QUEUE_FROM: f32 = 680.0;
+/// The least the player needs for each of these to be shown, besides the cover. The song's
+/// name keeps enough room to be read.
+const HEART_FROM: f32 = 470.0;
+const VOLUME_FROM: f32 = 640.0;
+const TUNER_FROM: f32 = 680.0;
+const QUEUE_FROM: f32 = 730.0;
 const CARD_FROM: f32 = 790.0;
-const QUALITY_FROM: f32 = 980.0;
+const QUALITY_FROM: f32 = 930.0;
+const COVER: f32 = 54.0;
 
 const LINK_TITLE: &str = "One last step, only this once";
 pub(super) const LINK_STEP: &str =
     "In the Spotify app on this PC, click the devices icon at the bottom right and pick Kelpline.";
 
 /// A line that can be clicked. Its place on screen is noted for that.
-fn track_line(t: Theme, place: Measured, filled: impl IntoElement) -> Div {
+/// `tall` is the height of the line itself, and 0 leaves all of it to stage.rs.
+fn track_line(t: Theme, place: Measured, tall: f32, filled: impl IntoElement) -> Div {
     div()
         .relative()
         .w_full()
@@ -49,10 +53,10 @@ fn track_line(t: Theme, place: Measured, filled: impl IntoElement) -> Div {
         .child(
             div()
                 .relative()
-                .h(px(6.0))
+                .h(px(tall))
                 .w_full()
                 .rounded_full()
-                .bg(t.wash(0.16))
+                .when(tall > 0.0, |line| line.bg(t.wash(0.16)))
                 .child(filled),
         )
 }
@@ -93,7 +97,7 @@ impl Shell {
             _ if self.is_blank() => "Choose where your music is, and it plays here.".into(),
             _ if self.fetching => "Getting the player from Spotify. This takes a moment.".into(),
             Link::Off { problem: Some(p) } => p.clone(),
-            Link::Off { problem: None } => "One press sets up the player.".into(),
+            Link::Off { problem: None } => "Log in with Spotify to hear music.".into(),
             Link::On { .. } if self.settings.through_app && !self.now.logged_in => {
                 "Open Spotify's app and play something there.".into()
             }
@@ -229,7 +233,7 @@ impl Shell {
                     .bg(t.text),
             );
         div().w(px(108.0)).flex_none().mr(px(8.0)).child(
-            track_line(t, self.volume_place.clone(), filled)
+            track_line(t, self.volume_place.clone(), 6.0, filled)
                 .id("volume")
                 .cursor_pointer()
                 .tooltip(tip(level_text(level), t))
@@ -275,6 +279,7 @@ impl Shell {
         t: Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let width = if with_cover { width - COVER } else { width };
         let now = &self.now;
         let unlinked = self.needs_link() && !self.on_files;
         let no_app = self.settings.through_app && !self.now.logged_in && !self.on_files;
@@ -301,7 +306,12 @@ impl Shell {
             (None, None) => (self.status(), None),
         };
 
-        let line = track_line(t, self.line_place.clone(), div())
+        let tall = match shape().line {
+            Line::Bar => 6.0,
+            Line::Thin => 2.0,
+            Line::Wave | Line::Blocks => 0.0,
+        };
+        let line = track_line(t, self.line_place.clone(), tall, div())
             .id("line")
             .flex_1()
             .when(progress.is_some() && now.allows("seek"), |line| {
@@ -415,7 +425,7 @@ impl Shell {
             t,
         )
         .on_click(cx.listener(|this, _, _, cx| this.open_lyrics(cx)));
-        let tuned = self.booster.is_some() && self.settings.sound.equaliser;
+        let tuned = self.can_shape() && self.settings.sound.equaliser;
         let tuner = Self::control(
             "tuner-button",
             icon::equaliser,
@@ -455,11 +465,13 @@ impl Shell {
             .on_click(cx.listener(|this, _, _, cx| this.toggle_card(cx)));
         let place = there.map(|there| format!("On {}", there.name));
         let place_color = if there.is_some() { t.signal } else { t.muted };
+        let elsewhere = there.is_some();
         let quality = place
             .or_else(|| now.quality())
             .filter(|_| width >= QUALITY_FROM && now.item().is_some())
             .map(|quality| {
                 label(quality, place_color)
+                    .id("quality")
                     .max_w(px(180.0))
                     .truncate()
                     .flex_none()
@@ -468,6 +480,14 @@ impl Shell {
                     .border_color(t.rule)
                     .rounded(px(6.0))
                     .text_size(px(13.0))
+                    .when(!elsewhere, |tag| {
+                        tag.cursor_pointer()
+                            .hover(|s| s.bg(t.raised))
+                            .tooltip(tip("Sound quality", t))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.show_section(Section::Sound, cx)),
+                            )
+                    })
             });
         let cover = now
             .item()
@@ -538,53 +558,40 @@ impl Shell {
                     .when(!off, |row| row.child(extras))
                     .when(unlinked || no_app, |row| {
                         row.child(button("open-app", "Open Spotify", true, t, |_, _, cx| {
-                            cx.open_url(SPOTIFY_APP)
+                            crate::outside::open(SPOTIFY_APP, cx)
                         }))
                     })
                     .when(
                         off && !unlinked && !no_app && !self.fetching && !self.is_blank(),
                         |row| {
-                            let (id, name) = match (&self.settings.soloist, self.outdated) {
-                                (None, _) => ("fetch-player", "Set up the player"),
-                                (Some(_), true) => ("fetch-player", "Get the newer player"),
-                                (Some(_), false) => {
-                                    return row
-                                        .child(button(
-                                            "paste-key",
-                                            "Paste its key",
-                                            true,
-                                            t,
-                                            cx.listener(|this, _, _, cx| this.paste_key(cx)),
-                                        ))
-                                        .child(button(
-                                            "retry-soloist",
-                                            "Try again",
-                                            false,
-                                            t,
-                                            cx.listener(|this, _, _, cx| this.retry_player(cx)),
-                                        ));
-                                }
+                            let log_in = |main| {
+                                button(
+                                    "log-in",
+                                    "Log in with Spotify",
+                                    main,
+                                    t,
+                                    cx.listener(|this, _, _, cx| this.log_in(cx)),
+                                )
                             };
-                            row.child(button(
-                                id,
-                                name,
-                                true,
-                                t,
-                                cx.listener(|this, _, _, cx| {
-                                    this.fetch_player(cx);
-                                    // The first time there is more to do after that.
-                                    if !this.settings.linked {
-                                        this.begin_assist(cx);
-                                    }
-                                }),
-                            ))
-                            .child(button(
-                                "through-app",
-                                "No Premium?",
-                                false,
-                                t,
-                                cx.listener(|this, _, _, cx| this.play_through_app(true, cx)),
-                            ))
+                            match (&self.settings.soloist, self.outdated) {
+                                (None, _) => row.child(log_in(true)),
+                                (Some(_), true) => row.child(button(
+                                    "fetch-player",
+                                    "Get the newer player",
+                                    true,
+                                    t,
+                                    cx.listener(|this, _, _, cx| this.fetch_player(cx)),
+                                )),
+                                (Some(_), false) => row
+                                    .child(button(
+                                        "retry-soloist",
+                                        "Try again",
+                                        true,
+                                        t,
+                                        cx.listener(|this, _, _, cx| this.retry_player(cx)),
+                                    ))
+                                    .child(log_in(false)),
+                            }
                         },
                     ),
             )

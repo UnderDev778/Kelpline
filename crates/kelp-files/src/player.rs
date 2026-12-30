@@ -22,7 +22,10 @@ use kelp_spotify::{
 use rodio::Source;
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
 
-use crate::FileSong;
+use crate::{
+    FileSong,
+    tone::{Shaped, Tone, Wish},
+};
 
 pub enum Ask {
     Command(Command),
@@ -38,6 +41,8 @@ pub enum Ask {
     Queue(Arc<FileSong>),
     /// Leaves out this many of the songs that follow, and plays the one after them.
     Jump(usize),
+    /// How it should sound, from now on.
+    Tone(Tone),
 }
 
 /// How often the end of a song is looked for while it plays.
@@ -108,6 +113,7 @@ struct Playing {
     paused: bool,
     rested: Option<Instant>,
     volume: u8,
+    tone: Arc<Wish>,
     lost: Arc<AtomicBool>,
 }
 
@@ -128,6 +134,7 @@ pub fn run(
         paused: true,
         rested: None,
         volume,
+        tone: Arc::default(),
         lost: Arc::default(),
     };
     while !cancel.load(Ordering::Relaxed) {
@@ -176,6 +183,10 @@ impl Playing {
             Ask::Jump(over) => {
                 self.line.pass_over(over);
                 self.next(true)
+            }
+            Ask::Tone(tone) => {
+                self.tone.set(tone);
+                Ok(())
             }
             Ask::Command(command) => self.command(command),
         }
@@ -281,7 +292,7 @@ impl Playing {
         output.player.set_volume(loudness(self.volume));
         // Held until it is at its place, or the start would be heard.
         output.player.pause();
-        output.player.append(sound);
+        output.player.append(Shaped::new(sound, self.tone.clone()));
         if !at.is_zero() {
             let _ = output.player.try_seek(at);
         }

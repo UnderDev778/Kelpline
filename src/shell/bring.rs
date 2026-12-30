@@ -8,7 +8,6 @@ use kelp_spotify::api::{ApiError, Card, Track};
 use super::{
     Account, Shell,
     browse::{Place, two_lines},
-    copied_text,
     search::at_youtube,
     view::{END_ROOM, actions, button, glyph, icon_button, label, title},
 };
@@ -130,7 +129,7 @@ impl Shell {
     }
 
     fn paste_list(&mut self, cx: &mut Context<Self>) {
-        let wanted = songlist::read(&copied_text(cx).unwrap_or_default());
+        let wanted = songlist::read(&crate::outside::copied(cx).unwrap_or_default());
         if wanted.is_empty() {
             return self.announce("Copy a list of songs first, then press this again.", cx);
         }
@@ -421,7 +420,7 @@ impl Shell {
                     .child(two_lines(asked, "Not found on Spotify", t))
                     .children(address.map(|address| {
                         button(("line-youtube", i), "Look on YouTube", false, t, {
-                            move |_, _, cx| cx.open_url(&address)
+                            move |_, _, cx| crate::outside::open(&address, cx)
                         })
                         .h(px(34.0))
                     }))

@@ -1,5 +1,7 @@
 # Checks every change. For a tag such as v0.2.0 it also builds the program and adds it
-# to a draft release, which someone then looks at and publishes.
+# to a draft release, which someone then looks at and publishes. The setup isn't built here,
+# because it carries Equalizer APO: setup\build.ps1 makes it, and it is added by hand together
+# with Equalizer APO's source code.
 name: Check
 on:
   push:

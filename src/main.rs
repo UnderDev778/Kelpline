@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apo;
 mod assets;
 mod install;
 mod media;
+mod outside;
 mod palette;
 mod pictures;
 mod player;
@@ -85,11 +87,15 @@ fn bind_keys(cx: &mut App) {
 fn main() {
     // Windows' settings ask for this when someone removes Kelpline there.
     if std::env::args().nth(1).as_deref() == Some("--uninstall") {
-        if let Err(problem) = install::remove() {
-            settings::jot(&format!("removing Kelpline: {problem}"));
+        let quiet = std::env::args().any(|a| a == "--quiet");
+        if let Err(problem) = install::remove(quiet) {
+            eprintln!("Kelpline couldn't be removed completely: {problem}");
             std::process::exit(1);
         }
         return;
+    }
+    if std::env::args().nth(1).as_deref() == Some(apo::SET_UP) {
+        std::process::exit(apo::run(std::env::args().skip(2)));
     }
     let requested = window_size(std::env::args());
     let with_windows = std::env::args().any(|a| a == install::WITH_WINDOWS);

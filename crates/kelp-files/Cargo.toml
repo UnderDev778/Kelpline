@@ -10,6 +10,7 @@ description = "Finds and plays the music files on this PC"
 screen-check = []
 
 [dependencies]
+kelp-loud = { path = "../kelp-loud" }
 kelp-spotify = { path = "../kelp-spotify" }
 lofty = "0.26.0"
 rodio = { version = "0.23.0", default-features = false, features = [

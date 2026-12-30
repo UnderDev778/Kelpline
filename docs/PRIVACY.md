@@ -32,7 +32,7 @@ copy, to notice the client ID and the key. Nothing else that you copy is kept or
 
 Covers are only kept in memory.
 
-**Listening without a key.** If you choose "Spotify, with any account", your liked songs,
+**Listening without a key.** If you press "Log in with Spotify", your liked songs,
 playlists and what you heard are kept in a file on this PC and nowhere else. What you type
 into the search goes to Apple's open song search (`itunes.apple.com`). The names of the
 songs that are found go to ListenBrainz (`labs.api.listenbrainz.org`), which knows where
@@ -49,13 +49,26 @@ browser. You type your password on Spotify's page, and Kelpline doesn't see it. 
 player it takes which song plays, how far it is, and links that you press. Spotify
 sets its cookies there and learns what you play, as its [privacy
 policy](https://www.spotify.com/privacy) says. They are kept in
-`%LOCALAPPDATA%\Kelpline\browser`, apart from your browser's. **Settings > Profile > Sign
-out** removes them. Without this player there are none.
+`%LOCALAPPDATA%\Kelpline\browser`, apart from your browser's. **Settings > Music and
+account > Sign out** removes them. Without this player there are none.
 
-**Ending it.** **Settings > Profile > Disconnect Spotify** removes the sign-in from this
+**Bringing your playlists.** Spotify's page for making an entry opens inside Kelpline, as
+described above. Kelpline fills in a name, a description and an address there, and reads the
+client ID from the page's address afterwards. It reads nothing else on that page, and it never
+ticks Spotify's terms or presses Save.
+
+**The quality.** If you choose one, Kelpline notes it in the folder of Spotify's player, and
+reads there whether Spotify keeps the choice itself.
+
+**Ending it.** **Settings > Music and account > Disconnect Spotify** removes the sign-in from this
 PC. Only the client ID of your app stays, which is no secret, so that connecting again is
 one press. To take the permission back at Spotify, remove your app at
-[spotify.com/account/apps](https://www.spotify.com/account/apps). Deleting
-`%LOCALAPPDATA%\Kelpline` removes the rest.
+[spotify.com/account/apps](https://www.spotify.com/account/apps).
+
+Removing Kelpline in Windows' settings also removes its settings, the sign-in and everything
+else in `%LOCALAPPDATA%\Kelpline`. If liked songs or playlists are only on this PC, it asks
+first whether to keep them. What Spotify's player keeps for itself in `%LOCALAPPDATA%\soloist`
+stays, because other programs may use it. Delete that folder if none does. Equalizer APO is a
+program of its own and has its own entry in that list.
 
 **Questions.** Open an issue on the project's page. Don't put anything private in it.

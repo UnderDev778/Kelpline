@@ -15,7 +15,7 @@ Add-Type -Path "$PSScriptRoot\window.cs" -ReferencedAssemblies System.Drawing
 [void][KelpWindow]::SetProcessDPIAware()
 $data = "$WorkDir\soloist\data"
 New-Item -ItemType Directory -Force $data, "$WorkDir\Kelpline" | Out-Null
-[IO.File]::WriteAllText("$WorkDir\Kelpline\settings.json", '{"soloist":"C:\\none\\soloist.exe"}')
+[IO.File]::WriteAllText("$WorkDir\Kelpline\settings.json", '{"welcomed":true,"soloist":"C:\\none\\soloist.exe"}')
 Remove-Item "$data\ws.port" -ErrorAction SilentlyContinue
 $log = "$WorkDir\frames.log"
 $perMs = (Get-CimInstance Win32_Processor | Select-Object -First 1).MaxClockSpeed * 1000

@@ -8,12 +8,14 @@
 //! and only give previews. `listen.js` passes on what it says.
 //!
 //! Signing in happens on Spotify's own page, in a second web view that is there only for
-//! that. Everything here lives on one thread with a message loop, because web views do.
+//! that. The same one shows the page for making the user's own entry with Spotify, which
+//! `fill_in.js` fills in, and the page for agreeing to it. Everything here lives on one
+//! thread with a message loop, because web views do.
 
 mod window;
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
@@ -29,6 +31,7 @@ use std::{
 use kelp_spotify::{
     about::{self, About, is_playable},
     api::Track,
+    auth::REGISTERED_REDIRECT,
     line_up::LineUp,
     soloist::protocol::{
         Command, Entity, Event, Options, PlaybackState, Position, QueueEntry, QueueSource,
@@ -45,10 +48,13 @@ pub use window::Place;
 use window::{Host, Turn};
 
 const LISTEN: &str = include_str!("listen.js");
+const FILL_IN: &str = include_str!("fill_in.js");
 const EMPTY: &str = "about:blank";
 const SIGN_IN: &str =
     "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F";
 const WEBSITE: &str = "https://open.spotify.com/";
+/// Where people make an entry of their own, and where all of theirs are listed.
+const DASHBOARD: &str = "https://developer.spotify.com/dashboard";
 const PRESS_PLAY: &str = "Spotify's player didn't start. Press play in it, under the song.";
 /// How long a song may take to start.
 const PATIENCE_MS: f64 = 9000.0;
@@ -82,8 +88,8 @@ pub enum Ask {
     /// Puts a whole playlist or album of Spotify's in the player, which goes through it
     /// by itself.
     Open(String),
-    /// Opens Spotify's page for signing in.
-    SignIn,
+    /// Opens the page of Spotify's that is for this.
+    Visit(Errand),
     /// Closes it.
     Leave,
     /// Loads what is in the player once more, as after signing in.
@@ -98,11 +104,24 @@ pub enum Ask {
     Forget,
 }
 
+/// What someone does on one of Spotify's own pages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Errand {
+    /// Signing in to its website, for whole songs.
+    SignIn,
+    /// Making an entry of their own, which Spotify asks for before it shows playlists.
+    MakeApp,
+    /// Agreeing, at this address, to what Kelpline may do.
+    Agree(String),
+}
+
 pub enum Heard {
     Event(Event),
     /// Only half a minute of a song is played, as for people who aren't signed in.
     Preview,
     SignedIn,
+    /// The user's own entry is there, and this is its client ID.
+    Made(String),
     /// A link in the player was pressed, to this page of Spotify's website.
     Link(String),
 }
@@ -169,6 +188,15 @@ struct Now {
     at: f64,
 }
 
+/// One of Spotify's pages that someone does something on.
+struct Site {
+    view: WebView,
+    host: Host,
+    errand: Errand,
+    /// Whether they were sent on to the empty form since they last signed in.
+    led: Rc<Cell<bool>>,
+}
+
 /// What was asked about, and what Spotify said.
 type Answer = (String, Option<About>);
 
@@ -176,7 +204,7 @@ struct Player<'a> {
     parent: isize,
     context: WebContext,
     small: Option<(WebView, Host)>,
-    site: Option<(WebView, Host)>,
+    site: Option<Site>,
     words: Rc<RefCell<Vec<Word>>>,
     /// What belongs in the player, also after its page is loaded again.
     wanted: Option<String>,
@@ -320,7 +348,7 @@ impl Player<'_> {
                     self.small.iter().for_each(|(_, host)| host.put(place));
                 }
             }
-            Ask::Site(place) => self.site.iter().for_each(|(_, host)| host.put(place)),
+            Ask::Site(place) => self.site.iter().for_each(|site| site.host.put(place)),
             Ask::Open(uri) => {
                 if is_playable(&uri) {
                     self.line.set(Vec::new(), 0);
@@ -351,7 +379,7 @@ impl Player<'_> {
                 }
                 return Ok(self.say_upcoming());
             }
-            Ask::SignIn => self.make_site()?,
+            Ask::Visit(errand) => self.make_site(errand)?,
             Ask::Leave => self.site = None,
             Ask::Again => {
                 if let Some(uri) = self.wanted.clone() {
@@ -533,30 +561,68 @@ impl Player<'_> {
         Ok(())
     }
 
-    fn make_site(&mut self) -> Result<(), String> {
+    fn make_site(&mut self, errand: Errand) -> Result<(), String> {
         self.site = None;
         let host = Host::new(self.parent)?;
         let words = self.words.clone();
-        let site = WebViewBuilder::new_with_web_context(&mut self.context)
-            .with_url(stand_in(SIGN_IN))
+        let led = Rc::new(Cell::new(true));
+        let signs_in = led.clone();
+        let (first, signing_in) = (page_for(&errand), errand == Errand::SignIn);
+        let agreeing = matches!(errand, Errand::Agree(_));
+        let mut site = WebViewBuilder::new_with_web_context(&mut self.context)
+            .with_url(first)
             .with_navigation_handler(move |url| {
-                if is_signed_in(&real(url.clone())) {
+                let address = real(url.clone());
+                if signing_in && is_signed_in(&address) {
                     // Nothing of the website itself is needed.
                     words.borrow_mut().push(Word::SignedIn);
                     return false;
                 }
-                let local = cfg!(feature = "screen-check") && url.starts_with("http://127.0.0.1");
-                url.starts_with("https://") || url == "about:blank" || local
+                if address.starts_with("https://accounts.spotify.com/") {
+                    signs_in.set(false);
+                }
+                // The answer comes back to Kelpline, which listens on this PC.
+                let local = agreeing || cfg!(feature = "screen-check");
+                url.starts_with("https://")
+                    || url == EMPTY
+                    || (local && url.starts_with("http://127.0.0.1:"))
             })
             // Signing in with another account opens a small window for it.
             .with_new_window_req_handler(|url, _| match is_sign_in(&url) {
                 true => NewWindowResponse::Allow,
                 false => NewWindowResponse::Deny,
-            })
-            .build(&host)
-            .map_err(browser_problem)?;
-        self.site = Some((site, host));
+            });
+        if errand == Errand::MakeApp {
+            site = site.with_initialization_script(form_filler());
+        }
+        self.site = Some(Site {
+            view: site.build(&host).map_err(browser_problem)?,
+            host,
+            errand,
+            led,
+        });
         Ok(())
+    }
+
+    /// Looks where the page for making an entry has got to. It changes its address without
+    /// loading anything, so it has to be asked.
+    fn follow_making(&mut self) -> bool {
+        let Some(site) = self.site.as_ref().filter(|s| s.errand == Errand::MakeApp) else {
+            return true;
+        };
+        let address = real(site.view.url().unwrap_or_default());
+        if let Some(id) = made_at(&address) {
+            let id = id.to_owned();
+            // It is told once. Kelpline goes on to the next page by itself.
+            self.site = None;
+            return (self.tell)(Heard::Made(id));
+        }
+        // After signing in Spotify shows the list of entries, and not the form. Whoever
+        // goes back to the list from there wants one that they have already.
+        if is_list(&address) && !site.led.replace(true) {
+            let _ = site.view.load_url(&page_for(&Errand::MakeApp));
+        }
+        true
     }
 
     /// Passes on what happened since the last time.
@@ -582,7 +648,7 @@ impl Player<'_> {
                 return false;
             }
         }
-        !tick || self.meet_volume()
+        !tick || (self.follow_making() && self.meet_volume())
     }
 
     fn hear(&mut self, word: Word) -> bool {
@@ -772,13 +838,50 @@ impl Player<'_> {
     }
 }
 
-/// Checks have a website of their own, so that nothing real is touched.
-fn stand_in(page: &str) -> String {
+/// Where an errand begins. Checks have a website of their own, so that nothing real is
+/// touched.
+fn page_for(errand: &Errand) -> String {
     #[cfg(feature = "screen-check")]
     if let Ok(site) = std::env::var("KELPLINE_CHECK_SITE") {
-        return site + "/login";
+        return match errand {
+            Errand::SignIn => site + "/login",
+            Errand::MakeApp => site + "/dashboard/create",
+            Errand::Agree(address) => address.replace(
+                "https://accounts.spotify.com/authorize",
+                &(site + "/authorize"),
+            ),
+        };
     }
-    page.to_owned()
+    match errand {
+        Errand::SignIn => SIGN_IN.to_owned(),
+        Errand::MakeApp => format!("{DASHBOARD}/create"),
+        Errand::Agree(address) => address.clone(),
+    }
+}
+
+/// What fills in the form for an entry. Spotify's terms and the button stay the user's.
+fn form_filler() -> String {
+    let form = page_for(&Errand::MakeApp);
+    let words = serde_json::json!({
+        "form": form,
+        "name": "Kelpline",
+        "description": "Shows my playlists in Kelpline on my PC.",
+        "redirect": REGISTERED_REDIRECT,
+    });
+    format!("({FILL_IN})({words});")
+}
+
+/// The client ID in the address of someone's own entry. Nothing else is one.
+fn made_at(address: &str) -> Option<&str> {
+    let rest = address.strip_prefix(DASHBOARD)?.strip_prefix('/')?;
+    let id = rest.split(['/', '?', '#']).next()?;
+    let plain = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+    (id.len() == 32 && id.bytes().all(plain)).then_some(id)
+}
+
+fn is_list(address: &str) -> bool {
+    let rest = address.strip_prefix(DASHBOARD);
+    rest.is_some_and(|rest| matches!(rest.split(['?', '#']).next(), Some("" | "/")))
 }
 
 /// Spotify's player with this in it. Without anything it is what all of them begin with.
@@ -819,7 +922,8 @@ fn real(address: String) -> String {
             &format!("{site}/login"),
             "https://accounts.spotify.com/login",
         );
-        return sign_in.replace(&site, "https://open.spotify.com");
+        let dashboard = sign_in.replace(&format!("{site}/dashboard"), DASHBOARD);
+        return dashboard.replace(&site, "https://open.spotify.com");
     }
     address
 }
@@ -910,6 +1014,35 @@ mod tests {
         ] {
             assert!(!is_signed_in(still), "{still}");
         }
+    }
+
+    #[test]
+    fn a_made_entry_is_known_by_its_address() {
+        let id = "0123456789abcdef0123456789abcdef";
+        for page in ["", "/", "/settings", "?new=1"] {
+            assert_eq!(made_at(&format!("{DASHBOARD}/{id}{page}")), Some(id));
+        }
+        for other in [
+            DASHBOARD.to_owned(),
+            format!("{DASHBOARD}/create"),
+            format!("{DASHBOARD}/{id}0"),
+            format!("{DASHBOARD}/{}", id.to_uppercase()),
+            format!("https://developer.spotify.com.example.com/dashboard/{id}"),
+            format!("https://example.com/{DASHBOARD}/{id}"),
+        ] {
+            assert_eq!(made_at(&other), None, "{other}");
+        }
+        assert!(is_list(DASHBOARD) && is_list(&format!("{DASHBOARD}/?from=login")));
+        assert!(!is_list(&format!("{DASHBOARD}/create")));
+    }
+
+    #[test]
+    fn the_form_is_filled_in_only_where_it_is() {
+        let script = form_filler();
+        assert!(script.contains(REGISTERED_REDIRECT));
+        assert!(script.contains("https://developer.spotify.com/dashboard/create"));
+        // Agreeing and saving stay with the user.
+        assert!(!script.contains("submit"));
     }
 
     #[test]

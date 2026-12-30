@@ -11,6 +11,7 @@ use gpui::{Context, PathPromptOptions, prelude::*};
 use kelp_files::{
     ALBUM, FileSong, Library, is_song,
     player::{self, Ask},
+    tone::Tone,
 };
 use kelp_spotify::{
     api::{Page, Track},
@@ -31,6 +32,8 @@ pub(super) struct Files {
     /// Tells the newest look from one that began earlier.
     turn: u64,
     player: Option<mpsc::Sender<Ask>>,
+    /// How the player was last told to sound.
+    tone: Tone,
 }
 
 /// Whether this list is made of files.
@@ -51,6 +54,13 @@ impl Files {
     fn ask(&self, ask: Ask) {
         if let Some(player) = &self.player {
             let _ = player.send(ask);
+        }
+    }
+
+    pub fn shape(&mut self, tone: Tone) {
+        if self.player.is_some() && self.tone != tone {
+            self.tone = tone;
+            self.ask(Ask::Tone(tone));
         }
     }
 
@@ -146,16 +156,14 @@ impl Shell {
     }
 
     pub(super) fn choose_music(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
+        let options = PathPromptOptions {
             files: false,
             directories: true,
             multiple: true,
             prompt: Some("Choose your music folder".into()),
-        });
+        };
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(folders))) = chosen.await else {
-                return;
-            };
+            let folders = crate::outside::choose(options, cx).await;
             this.update(cx, |this, cx| {
                 for folder in folders {
                     this.add_music_folder(folder, cx);
@@ -251,6 +259,9 @@ impl Shell {
         };
         self.wake_files(cx);
         self.use_files(true, cx);
+        // Before the first moment of the song is heard.
+        self.look_for_booster();
+        self.shape_files();
         self.files.ask(Ask::Play {
             songs,
             first,

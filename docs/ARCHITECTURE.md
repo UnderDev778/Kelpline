@@ -10,7 +10,7 @@ One Cargo workspace.
 | `kelp-loud` | The part that Equalizer APO loads to make music louder without distorting; `kelp-sound` builds it and carries it | Everything |
 | `kelp-files` | Finding music files, their tags and covers, and playing them | GPUI |
 | `kelp-embed` | Spotify's small web player and its website, in web views inside the window | GPUI |
-| `kelp-windows` | Following Spotify's own app through Windows' media controls, its volume, shortcuts | GPUI |
+| `kelp-windows` | Following Spotify's own app through Windows' media controls, its volume, shortcuts, asking Windows for an administrator, the window for Equalizer APO's outputs | GPUI |
 | `tools/make-icon` | Draws the icon from the logo; not part of the app | - |
 
 Who plays is one of four: Soloist (`kelp-spotify`), Spotify's small web player
@@ -31,7 +31,9 @@ An open player without Spotify would be an app of its own that leaves
 | `shell/bar.rs` | The player |
 | `shell/browse.rs` | Song rows, columns, tips, moving between pages |
 | `shell/search.rs`, `collection.rs`, `artist.rs`, `home.rs`, `bring.rs` | Pages |
-| `shell/options.rs`, `looks.rs`, `widgets.rs` | Settings |
+| `shell/options.rs`, `looks.rs`, `quality.rs`, `widgets.rs` | Settings |
+| `shell/scene.rs` | What is drawn behind the panels, the turning record and the tape |
+| `shell/visit.rs` | Logging in, and Spotify's page for making an entry inside Kelpline |
 | `shell/welcome.rs` | The welcome, where music comes from, the guided setup of Spotify |
 | `shell/auto.rs` | Kelpline setting itself up |
 | `shell/files.rs` | Music files beside Spotify |
@@ -75,6 +77,15 @@ because Spotify doesn't let others pass it on. It is bound to 127.0.0.1 and stop
 when Kelpline closes. Its socket has no authentication, so any local process can control it.
 This is a known limitation.
 
+Soloist has no option for the quality. It reads it from `settings/prefs` in its data folder
+when it starts, and more specific files for each account count more. Spotify documents none of
+this, so it can end with any version. `soloist/quality.rs` writes it before a start, and only if
+the user chose something. For most accounts Spotify has moved the choice to its servers, which
+Soloist notes in the account's file (`…quality_migrated_to_playback_settings`), and then ignores
+what is written. In that case the settings show how to change it with Spotify's phone app, which
+is the way that Spotify describes for devices. What is shown as the quality is always what
+Soloist reports for the song.
+
 Soloist can only start a list from its beginning. To start at a chosen song, the
 app asks the Web API to play the list on Soloist's device from that song. A list
 that was sorted or searched is sent as up to 100 songs. If the request
@@ -85,6 +96,10 @@ up to 30 that follow it are put in its queue. Why it failed goes to
 
 Soloist's queue takes one song at a time, at the end. It can't be reordered and
 nothing can be taken out, so Kelpline doesn't offer that.
+
+Soloist is only there for lossless. `shell/quality.rs`, in **Settings > Sound**, is the one place
+that leads to its setup (`shell/welcome.rs`, `Assist`). Everywhere else the way in is the small
+player, which needs no key.
 
 ## Without a key
 
@@ -170,6 +185,42 @@ The own player isn't listened to until it says that it plays again.
 - Covers: in memory only, at most 20 MB opened. Lists use Spotify's 64 px ones and
   everything else 300 px, and larger pictures are shrunk when they are opened. One
   that is dropped is taken off the graphics card too.
+
+## The equaliser and its setup
+
+- Music files go through `kelp-files/tone.rs`: ten filters, the extra volume and a limiter,
+  inside Kelpline. Nothing has to be installed.
+- For everything else `kelp-sound` writes a file for Equalizer APO. Kelpline's setup puts
+  APO's own unchanged installer into `extras`. It is only run when the user presses **Set it
+  up**, and only if its length and SHA-256 are the expected ones (`kelp-sound/setup.rs`).
+- That needs an administrator, so Kelpline starts itself once more for it (`src/apo.rs`,
+  `--set-up-sound`), and Windows asks. That second one opens the installer so that nobody
+  can change or swap it, checks it, runs it silently and restarts Windows' sound service.
+- APO's installer opens its window for choosing the outputs even when it is silent.
+  `kelp-windows/selector.rs` ticks the user's output there. If that doesn't work, the window
+  stays open for the user.
+
+## Spotify's page for making an entry
+
+`kelp-embed` opens `developer.spotify.com/dashboard/create` in a web view. `fill_in.js` runs in
+that site only. It fills in the name, the description and the address, and ticks "Web API". It
+never touches the terms or the button that saves. When the address of the page becomes
+`/dashboard/<id>`, the id is taken from there, and the page for agreeing follows. If the page has
+changed, the user does the same by hand.
+
+## Installing and removing
+
+`setup/kelpline.iss` installs for one user, without an administrator. The program alone can
+do the same from its settings (`src/install.rs`). Both end in `--uninstall`, which closes an open
+Kelpline, puts the sound back, and removes the sign-in and the settings. It keeps `library.json`
+if the user wants that, or always when it is silent.
+
+## Settings
+
+Each page is a list of groups. `FINDER` in `options.rs` has every setting with other words for
+it, for the search; a unit test reads the source and fails if one is missing. A look is one
+`Look`, and themes are looks with a name. Backdrops are drawn by `scene.rs` with plain shapes,
+at the frame rate the user allows, and stand still when nothing plays.
 
 ## Not built
 

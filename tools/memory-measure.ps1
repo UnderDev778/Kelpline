@@ -25,7 +25,7 @@ try {
     Write-Memory 'four playlists scrolled'
     foreach ($i in 1..6) { [KelpWindow]::Key($h, 0x27, $true); Start-Sleep -Milliseconds 700 }
     [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 900; Push-Wheel -40 600 450
-    [KelpWindow]::Key($h, 0x24, $false); Push-Click 140 106 1200
+    [KelpWindow]::Key($h, 0x24, $false); Push-Click 58 106 1200
     Write-Memory 'six songs on, settings, home'
     Start-Sleep -Seconds 20; Write-Memory 'twenty seconds later'
     [KelpWindow]::Activate($h, $false); Start-Sleep -Seconds 8; Write-Memory 'another window is in front'

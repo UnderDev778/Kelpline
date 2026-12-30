@@ -1,10 +1,13 @@
 //! The equaliser, which opens from the player: ready-made curves, and a slider
 //! for each band. See kelp-sound for who really changes the sound.
 
-use std::time::{Duration, Instant};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use gpui::{AnyElement, Context, Div, FontWeight, deferred, div, prelude::*};
-use kelp_sound::EQUALIZER_APO_URL;
+use kelp_sound::{EQUALIZER_APO_URL, setup::VERSION};
 
 use super::{
     Shell,
@@ -14,6 +17,7 @@ use super::{
     widgets::{Slider, pill, setting},
 };
 use crate::{
+    apo::{self, Done},
     assets::icon,
     settings::{BANDS, Player, Settings},
     shape::{corner, px, shape},
@@ -196,26 +200,85 @@ impl Shell {
             ))
     }
 
-    /// What to do while nothing on this PC can change the sound.
-    fn tuner_help(&self, t: Theme, cx: &Context<Self>) -> Div {
+    /// Sets Equalizer APO up from the installer that came with Kelpline.
+    fn set_up_booster(&mut self, installer: PathBuf, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.setting_up, true) {
+            return;
+        }
+        let chosen = self.settings.sound.output.as_ref().map(|o| o.name.clone());
+        let work = cx.background_executor().spawn(async move {
+            // What Windows uses is ticked as well, for when the chosen one is gone.
+            let mut outputs: Vec<String> = chosen.into_iter().collect();
+            outputs.extend(kelp_sound::usual_output().filter(|usual| !outputs.contains(usual)));
+            apo::set_up(&installer, &outputs)
+        });
+        cx.spawn(async move |this, cx| {
+            let done = work.await;
+            this.update(cx, |this, cx| {
+                this.setting_up = false;
+                this.look_for_booster();
+                this.shape_sound(cx);
+                this.announce(
+                    match done {
+                        Done::Ready => "The equaliser is ready for everything you play.",
+                        Done::LeftToUser => "Equalizer APO is installed. If you hear no difference, open its Device Selector and tick your headphones or speakers.",
+                        Done::Refused => "Nothing was changed.",
+                        Done::Failed => "Equalizer APO couldn't be installed. Restarting the PC and trying again can help.",
+                    },
+                    cx,
+                );
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// One press, for those who have Kelpline from its setup.
+    fn set_up_offer(&self, installer: PathBuf, t: Theme, cx: &Context<Self>) -> Div {
+        let words = match self.setting_up {
+            true => {
+                "Say yes when Windows asks. A small window opens for a moment, in which your output is ticked for you. If it stays open, tick your headphones or speakers there and press OK. The sound stops for a moment at the end."
+            }
+            false => {
+                "Spotify doesn't let apps change its sound, so Windows has to do it. Equalizer APO adds this to Windows and came with Kelpline. One press sets it up, and Windows asks once if that's all right. Your own files don't need it."
+            }
+        };
+        let press = match self.setting_up {
+            true => button("set-up-apo", "Setting it up…", false, t, |_, _, _| {}).opacity(0.6),
+            false => button(
+                "set-up-apo",
+                "Set it up",
+                true,
+                t,
+                cx.listener(move |this, _, _, cx| this.set_up_booster(installer.clone(), cx)),
+            ),
+        };
+        div().child(label(words, t.muted)).child(
+            actions()
+                .pt(px(12.0))
+                .items_center()
+                .child(press)
+                .child(label(
+                    format!("Equalizer APO {VERSION}, by Jonas Dahlinger, free under the GPL 2"),
+                    t.muted,
+                )),
+        )
+    }
+
+    /// The same for those who only have the program.
+    fn get_offer(&self, t: Theme, cx: &Context<Self>) -> Div {
         div()
-            .p(px(14.0))
-            .rounded(corner(14.0))
-            .bg(t.wash(0.08))
-            .child(
-                label("Not active yet", t.text)
-                    .font_weight(FontWeight::BOLD)
-                    .text_size(px(16.0)),
-            )
             .child(label(
-                "Spotify doesn't let apps change its sound, so Windows has to do it. Equalizer APO is a free part that adds this to Windows. Once it is there, everything is done from here.",
+                "Spotify doesn't let apps change its sound, so Windows has to do it. Equalizer APO is a free part that adds this to Windows. Once it is there, everything is done from here. Your own files don't need it.",
                 t.muted,
             ))
             .child(
                 actions()
                     .pt(px(12.0))
                     .child(button("get-apo", "Get Equalizer APO", true, t, |_, _, cx| {
-                        cx.open_url(EQUALIZER_APO_URL)
+                        crate::outside::open(EQUALIZER_APO_URL, cx)
                     }))
                     .child(button(
                         "check-apo",
@@ -231,6 +294,23 @@ impl Shell {
                         }),
                     )),
             )
+    }
+
+    /// What to do while nothing on this PC can change the sound.
+    fn tuner_help(&self, t: Theme, cx: &Context<Self>) -> Div {
+        div()
+            .p(px(14.0))
+            .rounded(corner(14.0))
+            .bg(t.wash(0.08))
+            .child(
+                label("Not active yet", t.text)
+                    .font_weight(FontWeight::BOLD)
+                    .text_size(px(16.0)),
+            )
+            .child(match &self.installer {
+                Some(installer) => self.set_up_offer(installer.clone(), t, cx),
+                None => self.get_offer(t, cx),
+            })
             .child(
                 label(
                     "Without installing anything: Windows has a simple bass boost of its own. Double-click your headphones or speakers there, open Enhancements and tick Bass Boost.",
@@ -269,7 +349,7 @@ impl Shell {
         let Tuner::Open(since) = self.tuner else {
             return None;
         };
-        let live = self.booster.is_some();
+        let live = self.can_shape();
         let on = self.settings.sound.equaliser;
         let head = div()
             .flex()

@@ -5,8 +5,8 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use gpui::{AnyElement, Context, Div, Hsla, Rgba, canvas, div, prelude::*};
-use kelp_embed::{Ask, Heard, Line, Place as Spot};
+use gpui::{Context, Div, Hsla, Rgba, canvas, div, prelude::*};
+use kelp_embed::{Ask, Errand, Heard, Line, Place as Spot};
 use kelp_spotify::{
     about::is_playable,
     account,
@@ -14,12 +14,7 @@ use kelp_spotify::{
     soloist::protocol::Command,
 };
 
-use super::{
-    Account, FromPlayer, Shell,
-    browse::Place,
-    home::Home,
-    view::{button, heading, label},
-};
+use super::{Account, FromPlayer, Shell, browse::Place, home::Home};
 use crate::{
     player::NowPlaying,
     settings::{beside_settings, jot},
@@ -32,7 +27,7 @@ pub(super) const TALL: f32 = 152.0;
 
 /// The place of a web view. It is found while the window is drawn, and the web view is
 /// only there while nothing of Kelpline's would lie under it.
-struct Spotted {
+pub(super) struct Spotted {
     ask: fn(Option<Spot>) -> Ask,
     line: Option<Line>,
     at: Cell<Option<Spot>>,
@@ -41,7 +36,7 @@ struct Spotted {
 }
 
 impl Spotted {
-    fn new(line: Option<Line>, ask: fn(Option<Spot>) -> Ask) -> Rc<Self> {
+    pub fn new(line: Option<Line>, ask: fn(Option<Spot>) -> Ask) -> Rc<Self> {
         Rc::new(Self {
             ask,
             line,
@@ -51,7 +46,7 @@ impl Spotted {
         })
     }
 
-    fn show(&self, shown: bool) {
+    pub fn show(&self, shown: bool) {
         self.shown.set(shown);
         self.tell();
     }
@@ -71,7 +66,7 @@ impl Spotted {
     }
 
     /// Something that fills its place and tells where that is.
-    fn hold(self: &Rc<Self>) -> impl IntoElement + use<> {
+    pub fn hold(self: &Rc<Self>) -> impl IntoElement + use<> {
         let this = self.clone();
         canvas(
             move |bounds, window, _| {
@@ -95,10 +90,7 @@ pub(super) struct Small {
     line: Option<Line>,
     /// What is in the player.
     pub wanted: bool,
-    /// Whether Spotify's page for signing in is open.
-    signing_in: bool,
     player: Rc<Spotted>,
-    site: Rc<Spotted>,
     /// Whether the player is in the card, and not over the page.
     in_card: bool,
     colour: String,
@@ -122,9 +114,7 @@ impl Small {
     fn on(line: Option<Line>) -> Self {
         Self {
             wanted: false,
-            signing_in: false,
             player: Spotted::new(line.clone(), Ask::Player),
-            site: Spotted::new(line.clone(), Ask::Site),
             in_card: true,
             colour: String::new(),
             noted: String::new(),
@@ -137,6 +127,11 @@ impl Small {
 
     pub fn is_on(&self) -> bool {
         self.line.is_some()
+    }
+
+    /// The way to its thread, which has the browser.
+    pub fn line(&self) -> Option<Line> {
+        self.line.clone()
     }
 
     /// Plays the song at this place of the queue.
@@ -226,6 +221,7 @@ impl Shell {
                         let message = match heard {
                             Heard::Event(event) => FromPlayer::Event(event),
                             Heard::SignedIn => FromPlayer::SignedIn,
+                            Heard::Made(id) => FromPlayer::Made(id),
                             Heard::Preview => FromPlayer::Preview,
                             Heard::Link(address) => FromPlayer::Link(address),
                         };
@@ -381,14 +377,7 @@ impl Shell {
     }
 
     pub(super) fn sign_in_small(&mut self, cx: &mut Context<Self>) {
-        self.small.signing_in = true;
-        self.small.ask(Ask::SignIn);
-        // The window that was told before is gone.
-        self.small.site = Spotted::new(self.small.line.clone(), Ask::Site);
-        if !matches!(self.place, Place::SignIn) {
-            self.go_to(Place::SignIn, cx);
-        }
-        cx.notify();
+        self.visit(Errand::SignIn, cx);
     }
 
     /// Spotify only gives half a minute to people it doesn't know.
@@ -408,16 +397,22 @@ impl Shell {
     pub(super) fn signed_in(&mut self, cx: &mut Context<Self>) {
         self.settings.signed_in = true;
         self.save_settings();
-        if matches!(self.place, Place::SignIn) {
-            self.go_back(cx);
-            self.back.retain(|place| !matches!(place, Place::SignIn));
-        }
+        self.end_visit(cx);
         match self.small.pending.take() {
             Some(start) => self.start_small(&start, cx),
             None => {
                 self.small.ask(Ask::Again);
                 self.announce("You're signed in.", cx);
             }
+        }
+    }
+
+    /// Goes on without signing in. The song that was asked for plays for half a minute.
+    pub(super) fn sign_in_later(&mut self, cx: &mut Context<Self>) {
+        self.small.asked = true;
+        self.end_visit(cx);
+        if let Some(start) = self.small.pending.take() {
+            self.start_small(&start, cx);
         }
     }
 
@@ -447,21 +442,16 @@ impl Shell {
     /// Runs with every drawing of the window: closes what isn't looked at, and hides the
     /// player when something of Kelpline's would lie under it or while the card slides.
     pub(super) fn tend_small(&mut self, in_card: bool, still: bool, calm: bool, t: Theme) {
+        let covered = self.menu.is_some() || self.tuner.is_open() || self.welcome.is_some();
+        self.tend_visit(covered);
         if !self.settings.small_player {
             return;
         }
-        if self.small.signing_in && !matches!(self.place, Place::SignIn) {
-            self.small.signing_in = false;
-            self.small.site.show(false);
-            self.small.ask(Ask::Leave);
-        }
         self.small.in_card = in_card;
-        let covered = self.menu.is_some() || self.tuner.is_open() || self.welcome.is_some();
         // Without the card it is over the page, unless someone is signing in there.
         let nowhere = !in_card && matches!(self.place, Place::SignIn);
         let on = self.small.wanted && !self.on_files;
         self.small.player.show(on && still && !covered && !nowhere);
-        self.small.site.show(self.small.signing_in && !covered);
         let colour = hex(t.sheet);
         if calm && colour != self.small.colour {
             self.small.ask(Ask::Colour(colour.clone()));
@@ -508,55 +498,5 @@ impl Shell {
                 .w(px(330.0))
                 .child(self.small_place(t))
         })
-    }
-
-    /// Spotify's own page for signing in, which closes when that is done.
-    pub(super) fn sign_in_page(&self, t: Theme, cx: &Context<Self>) -> AnyElement {
-        let cancel = cx.listener(|this, _, _, cx| {
-            this.small.asked = true;
-            this.go_back(cx);
-            if let Some(start) = this.small.pending.take() {
-                this.start_small(&start, cx);
-            }
-        });
-        let row = div()
-            .px(px(24.0))
-            .pt(px(20.0))
-            .pb(px(14.0))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(16.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(heading("Sign in to Spotify", t))
-                    .child(label(
-                        "Once, with a Free or Premium account. This is Spotify's own page, so Kelpline never sees your password.",
-                        t.muted,
-                    )),
-            )
-            .child(button("sign-in-cancel", "Later", false, t, cancel));
-        let site = div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .mx(px(12.0))
-            .mb(px(12.0))
-            .child(
-                label("Opening Spotify's page.", t.muted)
-                    .absolute()
-                    .top(px(20.0))
-                    .left(px(12.0)),
-            )
-            .child(self.small.site.hold());
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(row)
-            .child(site)
-            .into_any_element()
     }
 }

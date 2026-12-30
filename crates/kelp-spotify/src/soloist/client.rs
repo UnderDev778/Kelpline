@@ -18,7 +18,10 @@ use std::{
 
 use tungstenite::{Message, WebSocket};
 
-use super::protocol::{Command, Event};
+use super::{
+    protocol::{Command, Event},
+    quality::{self, Quality},
+};
 
 /// The name this PC has in Spotify's device list.
 pub const DEVICE_NAME: &str = "Kelpline";
@@ -33,7 +36,7 @@ pub enum PlayerError {
     NotInstalled(PathBuf),
     #[error("Spotify has a newer player, and this one has stopped working.")]
     Expired,
-    #[error("The player closed while starting. Check that its key is set up.")]
+    #[error("The player for lossless didn't start. Settings > Sound can set it up again.")]
     StoppedEarly,
     #[error("The player didn't become ready in time.")]
     NotReady,
@@ -61,6 +64,8 @@ pub struct Voice {
     pub exclusive: bool,
     /// In percent. Without it Soloist always starts at 40.
     pub volume: Option<u8>,
+    /// How finely to stream. `None` leaves what is noted in Soloist's folder.
+    pub quality: Option<Quality>,
 }
 
 impl Voice {
@@ -143,6 +148,10 @@ impl Player {
         }
         if !exe.is_file() {
             return Err(PlayerError::NotInstalled(exe.to_owned()));
+        }
+        if let Some(quality) = voice.quality {
+            // Music in the usual quality is better than none.
+            let _ = quality::ask_for(data_dir, quality);
         }
         let mut process = OwnedProcess(start(exe, data_dir, voice)?);
         let deadline = Instant::now() + timeout;
@@ -397,6 +406,7 @@ mod tests {
             output: Some("{0.0.0}.{a b}".into()),
             exclusive: true,
             volume: Some(85),
+            quality: Some(Quality::Lossless),
         };
         assert_eq!(
             voice.args(),

@@ -9,6 +9,8 @@
 //! but distort. Equalizer APO loads a small part of Kelpline's for that, which raises
 //! what is between the peaks (crates/kelp-loud).
 
+pub mod setup;
+
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -66,6 +68,18 @@ pub fn outputs() -> Result<Vec<Output>, String> {
     std::thread::spawn(read)
         .join()
         .unwrap_or_else(|_| Err("Windows' sound service didn't answer.".into()))
+}
+
+/// The name of the output that Windows uses by itself.
+pub fn usual_output() -> Option<String> {
+    let read = || {
+        wasapi::initialize_mta().ok().ok()?;
+        let usual = DeviceEnumerator::new()
+            .and_then(|e| e.get_default_device(Direction::Render))
+            .ok()?;
+        usual.get_friendlyname().ok()
+    };
+    std::thread::spawn(read).join().ok()?
 }
 
 /// How many decibels louder a volume past 100% is.
@@ -240,6 +254,28 @@ impl Booster {
         Ok(path)
     }
 
+    /// Takes Kelpline out of Equalizer APO's settings, for when it is removed itself.
+    pub fn leave(&self) -> io::Result<()> {
+        let main = self.folder.join("config.txt");
+        if let Ok(text) = fs::read_to_string(&main) {
+            let ours = |line: &&str| line.trim().eq_ignore_ascii_case(INCLUDE);
+            if text.lines().any(|line| ours(&line)) {
+                let rest = text.lines().filter(|line| !ours(line));
+                fs::write(&main, rest.map(|l| format!("{l}\r\n")).collect::<String>())?;
+            }
+        }
+        for file in fs::read_dir(&self.folder)?.flatten() {
+            let name = file.file_name().to_string_lossy().into_owned();
+            let ours = [OURS, "kelpline.new", "kelpline-loud.new"].contains(&name.as_str());
+            if ours || name.starts_with("kelpline-loud-") && name.ends_with(".dll") {
+                // Windows' sound service may still hold the loud part. It does nothing by
+                // itself.
+                let _ = fs::remove_file(file.path());
+            }
+        }
+        Ok(())
+    }
+
     /// Adds one line to the main file the first time, and leaves the rest alone.
     fn include(&self) -> io::Result<()> {
         let main = self.folder.join("config.txt");
@@ -365,6 +401,28 @@ mod tests {
         assert!(!dir.0.join("kelpline-loud-00000000.dll").exists());
         assert!(dir.0.join("someone-elses.dll").exists());
         assert!(dir.0.join(LOUD_NAME).exists());
+    }
+
+    #[test]
+    fn leaving_takes_only_what_is_kelplines() {
+        let dir = Folder::new("leaving");
+        let own = "Preamp: -3 dB\r\nInclude: mine.txt\r\n";
+        fs::write(dir.0.join("config.txt"), own).unwrap();
+        fs::write(dir.0.join("mine.txt"), "").unwrap();
+        let booster = Booster::at(&dir.0).unwrap();
+        let loud = Shaping {
+            decibels: 3.0,
+            bands: None,
+        };
+        booster.apply(loud).unwrap();
+        assert!(dir.read("config.txt").contains(INCLUDE));
+        booster.leave().unwrap();
+        assert_eq!(dir.read("config.txt"), own);
+        assert!(!dir.0.join(OURS).exists() && !dir.0.join(LOUD_NAME).exists());
+        assert!(dir.0.join("mine.txt").exists());
+        // Doing it twice is harmless.
+        booster.leave().unwrap();
+        assert_eq!(dir.read("config.txt"), own);
     }
 
     #[test]

@@ -26,14 +26,15 @@ use super::{
     browse::{Place, tip, two_lines},
     collection::LIKED,
     files::FILES,
+    scene::Turns,
     small,
 };
 use crate::{
     assets::{SPOTIFY_LOGO, icon, logo},
     pictures::Size,
     player::{clock, now_ms},
-    settings::{Card as Side, Movement, Player, Rail, Rows, Shadow, Surface},
-    shape::{corner, px, shape, title_font},
+    settings::{Card as Side, Movement, Player, Rail, Rows, Shadow, Stand, Surface},
+    shape::{corner, makes_room, px, shape, title_font},
     theme::Theme,
 };
 
@@ -42,7 +43,6 @@ pub(super) const STRIP: f32 = 52.0;
 /// The player's height when it has a strip of its own, and when it floats.
 pub(super) const DOCK: f32 = 86.0;
 pub(super) const FLOAT: f32 = 96.0;
-const CARD: f32 = 284.0;
 const COVERS: f32 = 76.0;
 const NAMES: f32 = 236.0;
 /// The least the open page needs before the card or the names get any room.
@@ -131,8 +131,8 @@ impl Slides {
         let gently = gently && self.ready;
         self.ready = true;
         self.library.aim(layout.library, gently, now);
-        self.card
-            .aim(if layout.card.is_some() { CARD } else { 0.0 }, gently, now);
+        let card = layout.card.map_or(0.0, |_| shape().card_width());
+        self.card.aim(card, gently, now);
         if let Some(side) = layout.card {
             self.side = side;
         }
@@ -162,9 +162,10 @@ impl Layout {
         // Names go first when it gets narrow, and then the card.
         let wants_card = shape.card != Side::Hidden;
         let left_for = |library: f32, card: bool| {
-            width - around - library - if card { CARD + gap } else { 0.0 }
+            width - around - library - if card { shape.card_width() + gap } else { 0.0 }
         };
-        let names = shape.rail == Rail::Names && left_for(NAMES, false) >= PAGE_MIN;
+        let wants_names = shape.rail == Rail::Names && !makes_room();
+        let names = wants_names && left_for(NAMES, false) >= PAGE_MIN;
         let library = if names { NAMES } else { COVERS };
         let card = wants_card && left_for(library, true) >= PAGE_MIN;
         Self {
@@ -681,9 +682,95 @@ impl Shell {
             )
     }
 
+    /// The cover the way the user's look shows it, with the song's name, and how tall the
+    /// cover's part of it is. What turns there is drawn in stage.rs, at the place noted
+    /// here. Spotify's covers have to stay whole, so everything is around them.
+    fn on_stand(&self, item: &Entity, name: Div, wide: f32, most: f32, t: Theme) -> (Div, f32) {
+        const TAPE: f32 = 78.0;
+        let note = |of: fn(Bounds<Pixels>) -> Turns| {
+            let turns = self.turns.clone();
+            canvas(move |bounds, _, _| turns.set(of(bounds)), |_, _, _, _| {})
+        };
+        let whole = wide.min(most.max(150.0));
+        let stand = match shape().stand {
+            // A tape without room for it would push the names out of the card.
+            Stand::Tape if most < wide + TAPE + 14.0 => Stand::Plain,
+            other => other,
+        };
+        if !matches!(stand, Stand::Record | Stand::Tape) {
+            self.turns.set(Turns::Nothing);
+        }
+        match stand {
+            Stand::Plain => (
+                div().child(self.song_art(item, whole, t)).child(name),
+                whole,
+            ),
+            Stand::Record => {
+                let side = (wide * 0.8).min(whole);
+                let row = div()
+                    .flex()
+                    .child(self.song_art(item, side, t))
+                    .child(note(Turns::Record).w(px(side * 0.25)).h(px(side)));
+                (div().child(row).child(name), side)
+            }
+            Stand::Frame => {
+                const EDGE: f32 = 12.0;
+                let photo = div()
+                    .w(px(whole))
+                    .p(px(EDGE))
+                    .rounded(px(3.0))
+                    .bg(hsla(0.11, 0.3, 0.96, 1.0))
+                    .text_color(hsla(0.08, 0.3, 0.13, 1.0))
+                    .shadow(vec![
+                        BoxShadow::new(px(0.0), px(6.0), hsla(0.0, 0.0, 0.0, 0.3))
+                            .blur_radius(px(14.0)),
+                    ])
+                    .child(self.song_art(item, whole - 2.0 * EDGE, t))
+                    .child(name.mt(px(12.0)).mb(px(4.0)));
+                (div().child(photo).mb(px(6.0)), whole + 10.0)
+            }
+            Stand::Tape => {
+                let tape = div()
+                    .mt(px(14.0))
+                    .h(px(TAPE))
+                    .w(px(whole))
+                    .p(px(8.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .rounded(px(8.0))
+                    .bg(hsla(t.signal.h, 0.1, 0.17, 1.0))
+                    .child(
+                        div()
+                            .h(px(12.0))
+                            .flex_none()
+                            .rounded(px(3.0))
+                            .bg(t.flow(90.0)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .mx(px(whole * 0.14))
+                            .rounded(px(6.0))
+                            .bg(hsla(t.signal.h, 0.1, 0.09, 1.0))
+                            .child(note(Turns::Tape).size_full()),
+                    );
+                let side = whole.min(most - TAPE - 14.0);
+                (
+                    div()
+                        .child(self.song_art(item, side, t))
+                        .child(tape)
+                        .child(name),
+                    side + TAPE + 14.0,
+                )
+            }
+        }
+    }
+
     fn now_playing(&self, height: f32, t: Theme, cx: &Context<Self>) -> impl IntoElement {
+        let wide = shape().card_width();
         let card = panel(t)
-            .w(px(CARD))
+            .w(px(wide))
             .h_full()
             .flex_none()
             .flex()
@@ -704,55 +791,51 @@ impl Shell {
             .on_click(cx.listener(|this, _, _, cx| this.open_lyrics(cx)));
         let link = web_address(&item.uri).map(|address| {
             icon_button("open-spotify", icon::out, "Open in Spotify", t)
-                .on_click(move |_, _, cx| cx.open_url(&address))
+                .on_click(move |_, _, cx| crate::outside::open(&address, cx))
         });
-        let song = div()
-            .flex()
-            .flex_col()
-            .child(self.song_art(item, 248.0, t))
-            .child(
-                div()
-                    .mt(px(14.0))
-                    .font_family(title_font())
-                    .text_size(px(23.0))
-                    .line_height(px(27.0))
-                    .font_weight(FontWeight::EXTRA_BOLD)
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .child(title_of(item)),
-            )
-            .child(
-                div()
-                    .mt(px(4.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                self.names(("now-artist", 0), &artists, t, cx)
-                                    .text_size(px(16.0))
-                                    .line_height(px(21.0)),
-                            )
-                            .child(
-                                self.names(("now-album", 0), &album, t, cx)
-                                    .text_size(px(15.0))
-                                    .line_height(px(20.0))
-                                    .text_color(t.muted),
-                            ),
-                    )
-                    .child(words)
-                    .children(link),
-            );
+        let name = div()
+            .mt(px(14.0))
+            .font_family(title_font())
+            .text_size(px(23.0))
+            .line_height(px(27.0))
+            .font_weight(FontWeight::EXTRA_BOLD)
+            .line_clamp(2)
+            .text_ellipsis()
+            .child(title_of(item));
+        // The names and what is below them need this much.
+        let (art, art_tall) = self.on_stand(item, name, wide - 36.0, height - 150.0 - taken, t);
+        let song = div().flex().flex_col().child(art).child(
+            div()
+                .mt(px(4.0))
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            self.names(("now-artist", 0), &artists, t, cx)
+                                .text_size(px(16.0))
+                                .line_height(px(21.0)),
+                        )
+                        .child(
+                            self.names(("now-album", 0), &album, t, cx)
+                                .text_size(px(15.0))
+                                .line_height(px(20.0))
+                                .text_color(t.muted),
+                        ),
+                )
+                .child(words)
+                .children(link),
+        );
         let song = appear(song, format!("song {}", item.uri));
         if !self.settings.look.up_next {
             return card.child(song).children(small);
         }
 
         // Only as many as fit, so the list is never cut through a row.
-        let room = ((height - 470.0 - taken) / 48.0).clamp(0.0, 12.0) as usize;
+        let room = ((height - 222.0 - art_tall - taken) / 48.0).clamp(0.0, 12.0) as usize;
         let mut wait = self
             .now
             .progress(now_ms())
@@ -798,7 +881,7 @@ impl Shell {
         match &self.place {
             Place::Collection(open) if open.is_files() => return self.collection_page(open, t, cx),
             Place::Queue if self.on_files => return self.queue_page(t, cx),
-            Place::SignIn => return self.sign_in_page(t, cx),
+            Place::SignIn => return self.visit_page(t, cx),
             Place::Lyrics => return self.lyrics_page(t, cx),
             _ => {}
         }
@@ -832,7 +915,7 @@ impl Shell {
                     "Open the page again",
                     true,
                     t,
-                    move |_, _, cx| cx.open_url(&address),
+                    move |_, _, cx| crate::outside::open(&address, cx),
                 );
                 let cancel = button(
                     "cancel",
@@ -871,34 +954,30 @@ impl Shell {
             .child(
                 actions()
                     .child(button("open-spotify", "Open Spotify", true, t, |_, _, cx| {
-                        cx.open_url(super::SPOTIFY_APP)
+                        crate::outside::open(super::SPOTIFY_APP, cx)
                     }))
                     .child(button(
-                        "own-player",
-                        "I have Premium",
+                        "log-in",
+                        "Play in Kelpline instead",
                         false,
                         t,
-                        cx.listener(|this, _, _, cx| this.play_through_app(false, cx)),
+                        cx.listener(|this, _, _, cx| this.log_in(cx)),
                     )),
             )
             .child(div().mt(px(34.0)).child(heading("Your playlists and search here", t)))
             .child(label(
-                "This needs a friend with Premium who adds you to their Spotify app and sends you its client ID. Copy that, then press this.",
+                "With Premium, Kelpline can show them as well. Spotify wants a form for that, which is filled in for you.",
                 t.muted,
             ))
             .children(problem.map(|problem| fault(problem, t)))
-            .child(actions().child(self.sign_in_button(false, t, cx)))
+            .child(actions().child(button(
+                "bring",
+                "Bring them here",
+                false,
+                t,
+                cx.listener(|this, _, _, cx| this.bring_playlists(cx)),
+            )))
             .child(self.terms(t, cx))
-    }
-
-    fn sign_in_button(&self, main: bool, t: Theme, cx: &Context<Self>) -> Stateful<Div> {
-        button(
-            "sign-in",
-            "Paste client ID and sign in",
-            main,
-            t,
-            cx.listener(|this, _, _, cx| this.sign_in(cx)),
-        )
     }
 
     /// The home page while no account is connected.
@@ -930,8 +1009,12 @@ impl Shell {
         } else {
             (icon::unfold, "Show playlist names")
         };
-        let fold = icon_button("fold", path, about, t)
-            .on_click(cx.listener(|this, _, _, cx| this.fold_library(cx)));
+        // The settings have a list of their own beside the library, which is folded then.
+        let fold = match makes_room() {
+            true => icon_button("fold", path, "Leave the settings to unfold it", t).opacity(0.4),
+            false => icon_button("fold", path, about, t)
+                .on_click(cx.listener(|this, _, _, cx| this.fold_library(cx))),
+        };
         let back = icon_button("back", icon::back, "Back (Alt+Left)", t)
             .on_click(cx.listener(|this, _, _, cx| this.go_back(cx)));
         let filled = !self.search_box.read(cx).is_empty();
@@ -1242,7 +1325,12 @@ impl Render for Shell {
         let t = Theme::from(palette);
         let (width, height) = design_size(window);
         let layout = Layout::of(width);
-        for input in [&self.search_box, &self.find_box, &self.name_box] {
+        for input in [
+            &self.search_box,
+            &self.find_box,
+            &self.seek_box,
+            &self.name_box,
+        ] {
             input.update(cx, |input, _| input.theme = t);
         }
         self.page_width = layout.page;
@@ -1266,18 +1354,21 @@ impl Render for Shell {
         }
         self.tend_small(layout.card.is_some(), !slides, !fading, t);
         let (library, shown) = (self.slides.library.width(now), self.slides.card.width(now));
+        let wide = shape().card_width();
+        self.turns_shown
+            .set(self.welcome.is_none() && shown >= wide);
         let card = (shown > 0.5).then(|| {
             // The card keeps its width while the room for it opens or closes.
-            let whole = shown >= CARD;
-            let card = fixed(&self.panes.card, |s| s.w(px(CARD)).h_full().flex_none());
+            let whole = shown >= wide;
+            let card = fixed(&self.panes.card, |s| s.w(px(wide)).h_full().flex_none());
             let room = div()
                 .w(px(shown))
                 .h_full()
                 .flex_none()
-                .when(!whole, |d| d.overflow_hidden().opacity(shown / CARD))
+                .when(!whole, |d| d.overflow_hidden().opacity(shown / wide))
                 .child(card);
             // The gap beside it goes along, or the page would jump at the end.
-            let gone = px(layout.gap * (shown / CARD - 1.0));
+            let gone = px(layout.gap * (shown / wide - 1.0));
             let side = self.slides.side;
             let room = match side {
                 Side::Left => room.mr(gone),

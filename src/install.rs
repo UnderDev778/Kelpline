@@ -5,6 +5,7 @@
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 /// What Windows' settings list the program under. Checks use another name.
@@ -171,7 +172,15 @@ fn put(own: &Path, places: &Places) -> io::Result<()> {
     Ok(())
 }
 
+/// Kelpline's setup has its own line in that list, and its own way to remove it all.
+fn from_setup(program: &Path) -> bool {
+    program.with_file_name("unins000.exe").exists()
+}
+
 fn list(program: &Path) -> windows_registry::Result<()> {
+    if from_setup(program) {
+        return Ok(());
+    }
     let key = windows_registry::CURRENT_USER.create(entry())?;
     let program = program.display().to_string();
     key.set_string("DisplayName", "Kelpline")?;
@@ -185,9 +194,85 @@ fn list(program: &Path) -> windows_registry::Result<()> {
     key.set_u32("NoRepair", 1)
 }
 
-/// Takes back what `install` did. Settings stay, as after removing other apps.
-pub fn remove() -> Result<(), String> {
+/// Whether there are liked songs or playlists in the library of someone without a key.
+/// They are nowhere but on this PC.
+fn has_own_music(library: &Path) -> bool {
+    let read = fs::read(library).ok();
+    let read = read.and_then(|text| serde_json::from_slice::<serde_json::Value>(&text).ok());
+    let filled = |name: &str| {
+        let list = read.as_ref().and_then(|all| all.get(name)?.as_array());
+        list.is_some_and(|list| !list.is_empty())
+    };
+    filled("liked") || filled("lists")
+}
+
+/// Empties Kelpline's folder of settings. The browser in it needs a moment to end.
+fn forget_settings(folder: &Path, keep_library: bool) -> io::Result<()> {
+    let mut result = Ok(());
+    for _ in 0..25 {
+        result = match keep_library {
+            false => fs::remove_dir_all(folder),
+            true => fs::read_dir(folder)?.flatten().try_for_each(|entry| {
+                let path = entry.path();
+                match path.file_name().is_some_and(|name| name == LIBRARY) {
+                    true => Ok(()),
+                    false if path.is_dir() => fs::remove_dir_all(path),
+                    false => fs::remove_file(path),
+                }
+            }),
+        };
+        match &result {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            _ => return Ok(()),
+        }
+    }
+    result
+}
+
+const LIBRARY: &str = "library.json";
+const KEEP: &str = "Kelpline, its settings and its sign-in are removed from this PC.\n\n\
+    You have liked songs or playlists that are only on this PC. Keep them, for when you \
+    install Kelpline again?";
+/// How long a Kelpline that is open gets to close.
+const CLOSES: Duration = Duration::from_secs(5);
+
+/// Takes back what `install` did, and removes everything that Kelpline has kept. If it is
+/// `quiet`, nothing is asked, and music that is only here stays.
+pub fn remove(quiet: bool) -> Result<(), String> {
     let places = Places::find().ok_or("Windows didn't say where programs go.")?;
+    let kept = crate::settings::beside_settings(LIBRARY).ok_or("There is no folder for data.")?;
+    let data = kept.parent().ok_or("There is no folder for data.")?;
+    let keep_library =
+        has_own_music(&kept) && (quiet || kelp_windows::running::ask("Kelpline", KEEP));
+    let program = places.program();
+    // An open one would write its settings once more at its end.
+    kelp_windows::running::close(|path| same(path, &program), CLOSES);
+    let player = data.join("player");
+    kelp_windows::running::close(|path| path.starts_with(&player), Duration::ZERO);
+    let mut problems = Vec::new();
+    if let Err(e) = forget_settings(data, keep_library) {
+        problems.push(format!("The settings couldn't be removed: {e}"));
+    }
+    // Checks have neither, and must not touch the real ones.
+    if !cfg!(feature = "screen-check") {
+        if let Err(e) = kelp_spotify::account::forget() {
+            problems.push(format!("The sign-in couldn't be removed: {e}"));
+        }
+        if let Some(booster) = kelp_sound::Booster::find() {
+            let _ = booster.leave();
+        }
+    }
+    remove_program(&places)?;
+    match problems.is_empty() {
+        true => Ok(()),
+        false => Err(problems.join(" ")),
+    }
+}
+
+/// Takes the program itself away, and everything that leads to it.
+fn remove_program(places: &Places) -> Result<(), String> {
     let links = [Some(&places.menu), places.desktop.as_ref()];
     for link in links.into_iter().flatten() {
         let _ = fs::remove_file(link);
@@ -207,4 +292,35 @@ pub fn remove() -> Result<(), String> {
     // Only when nothing else is in it.
     let _ = fs::remove_dir(&places.folder);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removing_leaves_nothing_but_music_that_is_to_be_kept() {
+        let folder = env::temp_dir().join(format!("kelp-remove-{}", std::process::id()));
+        let fill = |library: &str| {
+            fs::create_dir_all(folder.join("browser\\Default")).unwrap();
+            fs::write(folder.join("browser\\Default\\Cookies"), "x").unwrap();
+            fs::write(folder.join("settings.json"), "{}").unwrap();
+            fs::write(folder.join(LIBRARY), library).unwrap();
+        };
+        let library = folder.join(LIBRARY);
+        fill(r#"{"liked":[],"lists":[],"heard":[{"uri":"a"}]}"#);
+        // What was only heard is no reason to ask.
+        assert!(!has_own_music(&library));
+        forget_settings(&folder, false).unwrap();
+        assert!(!folder.exists() && !has_own_music(&library));
+
+        fill(r#"{"liked":[{"uri":"a"}],"lists":[]}"#);
+        assert!(has_own_music(&library));
+        forget_settings(&folder, true).unwrap();
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+        assert!(library.exists());
+        forget_settings(&folder, false).unwrap();
+        // Nothing is left to remove, which is fine.
+        forget_settings(&folder, false).unwrap();
+    }
 }

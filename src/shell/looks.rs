@@ -1,17 +1,15 @@
-//! The settings for how the app looks: whole themes to start from, a few quick
-//! changes, and everything else folded away by what it is about.
-
-use std::{f32::consts::FRAC_PI_2, time::Duration};
+//! The settings for how the app looks: whole themes to start from, and then every part
+//! of them, by what it is about.
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, BoxShadow, ClipboardItem, Context, Div, FontWeight,
-    Stateful, Transformation, canvas, div, ease_out_quint, hsla, linear_color_stop,
-    linear_gradient, prelude::*, radians, svg,
+    BoxShadow, Context, Div, FontWeight, Stateful, div, hsla, linear_color_stop, linear_gradient,
+    prelude::*,
 };
 
 use super::{
     Shell,
     browse::tip,
+    scene,
     view::{actions, button, icon_button, label},
     widgets::{Slider, group, pill, setting},
 };
@@ -19,8 +17,8 @@ use crate::{
     assets::icon,
     palette::{Palette, Tones},
     settings::{
-        Blend, Card, Colours, Font, Frames, Ink, Look, Mode, Movement, Player, Rail, Rows,
-        SavedLook, Shadow, Skin, Surface, Titles,
+        Backdrop, Blend, Card, Colours, Font, Frames, Ink, Line, Look, Mode, Movement, Player,
+        Rail, Rows, SavedLook, Shadow, Skin, Stand, Surface, Titles,
     },
     shape::{corner, font_of, px, surface_of},
     theme::Theme,
@@ -97,46 +95,56 @@ pub(super) fn name_and_words(skin: Skin) -> (&'static str, &'static str) {
         Skin::Velvet => ("Velvet", "One deep colour, soft and calm"),
         Skin::Neon => ("Neon", "Bright lines on black"),
         Skin::Cassette => ("Cassette", "One colour, chunky and retro"),
-        Skin::Bloom => ("Bloom", "Light, washed in the song's colours"),
+        Skin::Bloom => ("Bloom", "Light, in the song's colours"),
+        Skin::Turntable => ("Turntable", "A record turns behind the cover"),
+        Skin::Mixtape => ("Mixtape", "A tape that winds with the song"),
+        Skin::Snapshot => ("Snapshot", "Covers framed like photos"),
+        Skin::Outrun => ("Outrun", "A neon sun over a moving grid"),
+        Skin::Observatory => ("Observatory", "Stars, a record, no panels"),
+        Skin::Sunburst => ("Sunburst", "Turning rays, wide gaps"),
+        Skin::Tide => ("Tide", "Waves behind clear glass"),
+        Skin::Halftone => ("Halftone", "Comic dots and thick lines"),
     }
 }
 
-const FOLD: Duration = Duration::from_millis(320);
-
-/// The folded parts of the look's settings.
+/// The parts of the look. Each can be put back by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Part {
+    Colour,
+    Backdrop,
+    Shapes,
+    Text,
+    Motion,
     Layout,
     Player,
     Lists,
-    Shapes,
-    Text,
-    Colour,
-    Motion,
 }
 
 impl Part {
-    pub const ALL: [(Part, &'static str, &'static str); 7] = [
-        (
-            Part::Layout,
-            "Layout",
-            "The library, the now playing card and the space between",
-        ),
-        (Part::Player, "Player", "Where the play controls are"),
-        (Part::Lists, "Lists", "How songs are listed"),
-        (
-            Part::Shapes,
-            "Shapes",
-            "What panels are made of, corners, lines and shadows",
-        ),
-        (Part::Text, "Text", "Fonts and sizes"),
-        (
-            Part::Colour,
-            "Colour",
-            "Strength, brightness and where colours come from",
-        ),
-        (Part::Motion, "Motion", "How much moves, and how smoothly"),
+    #[cfg(test)]
+    pub const ALL: [Part; 8] = [
+        Part::Colour,
+        Part::Backdrop,
+        Part::Shapes,
+        Part::Text,
+        Part::Motion,
+        Part::Layout,
+        Part::Player,
+        Part::Lists,
     ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Part::Colour => "Colour",
+            Part::Backdrop => "Background",
+            Part::Shapes => "Panels",
+            Part::Text => "Text",
+            Part::Motion => "Motion",
+            Part::Layout => "Window",
+            Part::Player => "Player",
+            Part::Lists => "Lists of songs",
+        }
+    }
 
     /// Copies this part's settings from another look.
     fn copy(self, from: &Look, to: &mut Look) {
@@ -144,12 +152,13 @@ impl Part {
             ($($field:ident)*) => {{ $(to.$field = from.$field;)* }};
         }
         match self {
-            Part::Layout => take!(rail card up_next gap),
-            Part::Player => take!(player),
+            Part::Layout => take!(rail card big_card stand up_next gap),
+            Part::Player => take!(player line),
             Part::Lists => take!(rows row_covers row_lines album_column added_column),
             Part::Shapes => take!(surface blur tint corners border shadow),
             Part::Text => take!(font title_font titles ink),
-            Part::Colour => take!(mode colours blend hue spread strength glow),
+            Part::Colour => take!(mode colours blend hue spread strength),
+            Part::Backdrop => take!(backdrop glow),
             Part::Motion => take!(movement frames always_drift),
         }
     }
@@ -165,12 +174,62 @@ impl Part {
 }
 
 impl Shell {
-    pub(super) fn look_options(&self, t: Theme, cx: &Context<Self>) -> Vec<Div> {
+    /// One part of the look, with a way back once something in it was changed.
+    fn part(&self, part: Part, t: Theme, cx: &Context<Self>) -> Div {
+        let body = match part {
+            Part::Layout => self.layout_part(t, cx),
+            Part::Player => self.player_part(t, cx),
+            Part::Lists => self.lists_part(t, cx),
+            Part::Shapes => self.shapes_part(t, cx),
+            Part::Text => self.text_part(t, cx),
+            Part::Colour => self.colour_part(t, cx),
+            Part::Backdrop => self.backdrop_part(t, cx),
+            Part::Motion => self.motion_part(t, cx),
+        };
+        let changed = part.is_changed(&self.settings.look);
+        group(part.name(), t).child(body).when(changed, |g| {
+            g.child(actions().pt(px(2.0)).pb(px(12.0)).child(button(
+                ("reset-part", part as usize),
+                "Undo changes here",
+                false,
+                t,
+                cx.listener(move |this, _, _, cx| {
+                    let look = &mut this.settings.look;
+                    let mut fresh = look.clone();
+                    fresh.wear(look.skin);
+                    part.copy(&fresh, look);
+                    this.settings_changed(cx);
+                }),
+            )))
+        })
+    }
+
+    /// Colours, what panels and the background are made of, text and motion.
+    pub(super) fn style_options(&self, t: Theme, cx: &Context<Self>) -> Vec<Div> {
+        [
+            Part::Colour,
+            Part::Backdrop,
+            Part::Shapes,
+            Part::Text,
+            Part::Motion,
+        ]
+        .map(|part| self.part(part, t, cx))
+        .into()
+    }
+
+    /// Where everything is.
+    pub(super) fn layout_options(&self, t: Theme, cx: &Context<Self>) -> Vec<Div> {
+        [Part::Layout, Part::Player, Part::Lists]
+            .map(|part| self.part(part, t, cx))
+            .into()
+    }
+
+    pub(super) fn theme_options(&self, wide: f32, t: Theme, cx: &Context<Self>) -> Vec<Div> {
         let look = &self.settings.look;
-        let columns = ((self.page_width.min(1100.0) - 48.0) / 200.0)
-            .floor()
-            .max(2.0);
-        let width = (self.page_width.min(1100.0) - 48.0) / columns - 12.0;
+        // What is left inside the frame of a group.
+        let wide = wide - 2.0 * super::widgets::INSET;
+        let columns = (wide / 190.0).floor().max(2.0);
+        let width = wide / columns - 12.0;
         let tile_of = |skin: Skin| {
             let (name, words) = name_and_words(skin);
             let chosen = look.skin == skin;
@@ -198,49 +257,48 @@ impl Shell {
                 .pb(px(14.0))
                 .children(skins.map(&tile_of))
         };
-        let name = |text: &'static str| {
-            label(text, t.text)
-                .mt(px(10.0))
-                .font_weight(FontWeight::BOLD)
-        };
-        let changed = look.is_changed();
-        let undo = button(
-            "undo-look",
-            "Undo my changes",
-            false,
-            t,
-            cx.listener(|this, _, _, cx| {
-                let skin = this.settings.look.skin;
-                this.settings.look.wear(skin);
-                this.settings_changed(cx);
-            }),
-        );
-
-        vec![
-            group("Themes", t)
+        let undo = look.is_changed().then(|| {
+            let (name, _) = name_and_words(look.skin);
+            group("Your changes", t).child(setting(
+                format!("You changed {name}"),
+                "This puts everything back the way the theme had it. Save it first under Your looks to keep it.",
+                button(
+                    "undo-look",
+                    "Undo all changes",
+                    false,
+                    t,
+                    cx.listener(|this, _, _, cx| {
+                        let skin = this.settings.look.skin;
+                        this.settings.look.wear(skin);
+                        this.settings_changed(cx);
+                    }),
+                ),
+                t,
+            ))
+        });
+        let themes = [
+            group("Built differently", t)
                 .child(label(
-                    "Each one changes the whole app. Everything below starts from it.",
+                    "Records, tapes, stars and other shapes, with a layout of their own.",
                     t.muted,
                 ))
-                .child(name("In the colours of the song"))
-                .child(family(|l| {
-                    l.mode == Mode::Dark && l.colours == Colours::Song
-                }))
-                .child(name("With colours of their own"))
-                .child(family(|l| {
-                    l.mode == Mode::Dark && l.colours == Colours::Own
-                }))
-                .child(name("Light"))
-                .child(family(|l| l.mode == Mode::Light)),
-            self.quick_options(t, cx),
-            group("Customise", t)
-                .children(Part::ALL.map(|(part, name, about)| self.fold(part, name, about, t, cx)))
-                .when(changed, |g| g.child(actions().pt(px(14.0)).child(undo))),
-            self.saved_options(width, t, cx),
-        ]
+                .child(family(Look::is_built_differently)),
+            group("In the colours of the song", t).child(family(|l| {
+                !l.is_built_differently() && l.mode == Mode::Dark && l.colours == Colours::Song
+            })),
+            group("With colours of their own", t).child(family(|l| {
+                !l.is_built_differently() && l.mode == Mode::Dark && l.colours == Colours::Own
+            })),
+            group("Light", t).child(family(|l| {
+                !l.is_built_differently() && l.mode == Mode::Light
+            })),
+        ];
+        let saved = self.saved_options(width, t, cx);
+        undo.into_iter().chain(themes).chain([saved]).collect()
     }
 
-    fn quick_options(&self, t: Theme, cx: &Context<Self>) -> Div {
+    /// The accent: the song's, or one of a few to pick with one press.
+    fn hues(&self, t: Theme, cx: &Context<Self>) -> Div {
         let look = &self.settings.look;
         let own = (look.colours == Colours::Own).then_some(look.hue);
         let song = pill("hue-song", "The song", own.is_none(), t).on_click(cx.listener(
@@ -277,216 +335,13 @@ impl Shell {
                     1.0,
                 )))
         });
-        group("Quick changes", t)
-            .child(setting(
-                "Colour",
-                "From the cover of the song that plays, or one you like.",
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(4.0))
-                    .child(song)
-                    .children(hues),
-                t,
-            ))
-            .child(setting(
-                "Background",
-                "",
-                self.choice(
-                    "mode",
-                    &[("Dark", Mode::Dark), ("Light", Mode::Light)],
-                    look.mode,
-                    |s, v| s.look.mode = v,
-                    t,
-                    cx,
-                ),
-                t,
-            ))
-            .child(setting(
-                "Song rows",
-                "Slim rows have one line, so twice as many fit.",
-                self.choice(
-                    "rows",
-                    &[
-                        ("Slim", Rows::Slim),
-                        ("Compact", Rows::Compact),
-                        ("Normal", Rows::Normal),
-                        ("Roomy", Rows::Roomy),
-                    ],
-                    look.rows,
-                    |s, v| s.look.rows = v,
-                    t,
-                    cx,
-                ),
-                t,
-            ))
-            .child(setting(
-                "Size of everything",
-                "",
-                self.slider_row(&SIZE, t, cx),
-                t,
-            ))
-    }
-
-    /// A part's name and what it is about, which unfold its settings.
-    fn fold(
-        &self,
-        part: Part,
-        name: &'static str,
-        about: &'static str,
-        t: Theme,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let open = self.part == Some(part);
-        let changed = part.is_changed(&self.settings.look);
-        let head = div()
-            .id(("part", part as usize))
-            .tab_index(0)
-            .mx(px(-12.0))
-            .px(px(12.0))
-            .py(px(9.0))
+        div()
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap(px(14.0))
-            .rounded(corner(12.0))
-            .cursor_pointer()
-            .hover(|s| s.bg(t.raised))
-            .focus_visible(|s| s.bg(t.raised))
-            .on_click(cx.listener(move |this, _, _, cx| this.turn_part(part, cx)))
-            .child(self.fold_mark(part, open, t))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .text_size(px(16.0))
-                            .line_height(px(22.0))
-                            .font_weight(FontWeight::BOLD)
-                            .child(name),
-                    )
-                    .child(label(about, t.muted).truncate()),
-            )
-            .when(changed, |head| head.child(label("Changed", t.signal)));
-        let shown = open || self.folding == Some(part);
-        let body = shown.then(|| {
-            let body = match part {
-                Part::Layout => self.layout_part(t, cx),
-                Part::Player => self.player_part(t, cx),
-                Part::Lists => self.lists_part(t, cx),
-                Part::Shapes => self.shapes_part(t, cx),
-                Part::Text => self.text_part(t, cx),
-                Part::Colour => self.colour_part(t, cx),
-                Part::Motion => self.motion_part(t, cx),
-            };
-            body.pl(px(32.0)).pb(px(12.0)).when(changed, |body| {
-                body.child(button(
-                    ("reset-part", part as usize),
-                    "Undo changes here",
-                    false,
-                    t,
-                    cx.listener(move |this, _, _, cx| {
-                        let look = &mut this.settings.look;
-                        let mut fresh = look.clone();
-                        fresh.wear(look.skin);
-                        part.copy(&fresh, look);
-                        this.settings_changed(cx);
-                    }),
-                ))
-            })
-        });
-        let body = body.map(|body| self.unfold(part, open, body));
-        div().child(head).children(body).into_any_element()
-    }
-
-    /// Opens a part of the settings or closes it. Only one is open at a time, and
-    /// the one that closes stays until it has folded up.
-    fn turn_part(&mut self, part: Part, cx: &mut Context<Self>) {
-        self.folding = self.part.take();
-        if self.folding != Some(part) {
-            self.part = Some(part);
-        }
-        self.fold_turn += 1;
-        let turn = self.fold_turn;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(FOLD).await;
-            this.update(cx, |this, cx| {
-                if this.fold_turn == turn {
-                    this.folding = None;
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// Whether this part is on its way open or closed, and the name of that move.
-    fn fold_move(&self, what: &str, part: Part) -> Option<gpui::ElementId> {
-        let moving = self.part == Some(part) || self.folding == Some(part);
-        let name = format!("{what} {part:?} {}", self.fold_turn);
-        moving.then(|| gpui::ElementId::Name(name.into()))
-    }
-
-    /// An arrow that turns down while its part is open.
-    fn fold_mark(&self, part: Part, open: bool, t: Theme) -> AnyElement {
-        let mark = svg()
-            .path(icon::onward)
-            .size(px(18.0))
-            .flex_none()
-            .text_color(t.muted);
-        let quarter = |amount: f32| Transformation::rotate(radians(amount * FRAC_PI_2));
-        match self.fold_move("mark", part) {
-            Some(key) => mark
-                .with_animation(
-                    key,
-                    Animation::new(FOLD).with_easing(ease_out_quint()),
-                    move |mark, moved| {
-                        let turned = if open { moved } else { 1.0 - moved };
-                        mark.with_transformation(quarter(turned))
-                    },
-                )
-                .into_any_element(),
-            None => mark.into_any_element(),
-        }
-    }
-
-    /// Lets a part's settings grow out from under its name, or go back there.
-    fn unfold(&self, part: Part, open: bool, body: Div) -> AnyElement {
-        let place = self.fold_places[part as usize].clone();
-        let measure = canvas(
-            {
-                let place = place.clone();
-                move |bounds, _, _| place.set(bounds)
-            },
-            |_, _, _, _| {},
-        );
-        let inner = div()
-            .relative()
-            .flex_none()
-            .child(measure.absolute().size_full())
-            .child(body);
-        let sheet = div().overflow_hidden().child(inner);
-        let Some(key) = self.fold_move("fold", part) else {
-            return sheet.into_any_element();
-        };
-        sheet
-            .with_animation(
-                key,
-                Animation::new(FOLD).with_easing(ease_out_quint()),
-                move |sheet, moved| {
-                    // Once open it is as tall as what is in it, which can change.
-                    if open && moved >= 1.0 {
-                        return sheet;
-                    }
-                    let shown = if open { moved } else { 1.0 - moved };
-                    let tall = place.get().size.height;
-                    sheet.max_h(tall * shown).opacity(shown)
-                },
-            )
-            .into_any_element()
+            .gap(px(4.0))
+            .child(song)
+            .children(hues)
     }
 
     fn layout_part(&self, t: Theme, cx: &Context<Self>) -> Div {
@@ -523,6 +378,37 @@ impl Shell {
                 t,
             ))
             .child(setting(
+                "Size of the card",
+                "Wide has a larger cover, in a window with room for it.",
+                self.choice(
+                    "big-card",
+                    &[("Normal", false), ("Wide", true)],
+                    look.big_card,
+                    |s, v| s.look.big_card = v,
+                    t,
+                    cx,
+                ),
+                t,
+            ))
+            .child(setting(
+                "Cover on the card",
+                "The record turns and the tape winds while music plays.",
+                self.choice(
+                    "stand",
+                    &[
+                        ("Plain", Stand::Plain),
+                        ("Record", Stand::Record),
+                        ("Photo", Stand::Frame),
+                        ("Tape", Stand::Tape),
+                    ],
+                    look.stand,
+                    |s, v| s.look.stand = v,
+                    t,
+                    cx,
+                ),
+                t,
+            ))
+            .child(setting(
                 "Show what plays next on the card",
                 "",
                 self.switch("up-next", look.up_next, |s, v| s.look.up_next = v, t, cx),
@@ -537,28 +423,66 @@ impl Shell {
     }
 
     fn player_part(&self, t: Theme, cx: &Context<Self>) -> Div {
-        div().child(setting(
-            "Place",
-            "Floating sits inside the page, which leaves the full height to the rest.",
-            self.choice(
-                "player-place",
-                &[
-                    ("Bottom", Player::Docked),
-                    ("Floating", Player::Floating),
-                    ("Top", Player::Top),
-                ],
-                self.settings.look.player,
-                |s, v| s.look.player = v,
+        let look = &self.settings.look;
+        div()
+            .child(setting(
+                "Place",
+                "Floating sits inside the page, which leaves the full height to the rest.",
+                self.choice(
+                    "player-place",
+                    &[
+                        ("Bottom", Player::Docked),
+                        ("Floating", Player::Floating),
+                        ("Top", Player::Top),
+                    ],
+                    look.player,
+                    |s, v| s.look.player = v,
+                    t,
+                    cx,
+                ),
                 t,
-                cx,
-            ),
-            t,
-        ))
+            ))
+            .child(setting(
+                "Line of the song",
+                "The wave is different for each song. It is made up, not measured.",
+                self.choice(
+                    "line-style",
+                    &[
+                        ("Bar", Line::Bar),
+                        ("Wave", Line::Wave),
+                        ("Blocks", Line::Blocks),
+                        ("Thin", Line::Thin),
+                    ],
+                    look.line,
+                    |s, v| s.look.line = v,
+                    t,
+                    cx,
+                ),
+                t,
+            ))
     }
 
     fn lists_part(&self, t: Theme, cx: &Context<Self>) -> Div {
         let look = &self.settings.look;
         div()
+            .child(setting(
+                "Height of rows",
+                "Slim rows have one line, so twice as many fit.",
+                self.choice(
+                    "rows",
+                    &[
+                        ("Slim", Rows::Slim),
+                        ("Compact", Rows::Compact),
+                        ("Normal", Rows::Normal),
+                        ("Roomy", Rows::Roomy),
+                    ],
+                    look.rows,
+                    |s, v| s.look.rows = v,
+                    t,
+                    cx,
+                ),
+                t,
+            ))
             .child(setting(
                 "Covers",
                 "",
@@ -687,6 +611,12 @@ impl Shell {
         let look = &self.settings.look;
         div()
             .child(setting(
+                "Size of everything",
+                "",
+                self.slider_row(&SIZE, t, cx),
+                t,
+            ))
+            .child(setting(
                 "Font",
                 "",
                 self.choice("font", &FONTS, look.font, |s, v| s.look.font = v, t, cx),
@@ -740,6 +670,25 @@ impl Shell {
     fn colour_part(&self, t: Theme, cx: &Context<Self>) -> Div {
         let look = &self.settings.look;
         div()
+            .child(setting(
+                "Accent",
+                "From the cover of the song that plays, or one you like.",
+                self.hues(t, cx),
+                t,
+            ))
+            .child(setting(
+                "Dark or light",
+                "",
+                self.choice(
+                    "mode",
+                    &[("Dark", Mode::Dark), ("Light", Mode::Light)],
+                    look.mode,
+                    |s, v| s.look.mode = v,
+                    t,
+                    cx,
+                ),
+                t,
+            ))
             .when(look.colours == Colours::Own, |part| {
                 part.child(setting("Exact colour", "", self.slider_row(&HUE, t, cx), t))
                     .child(setting(
@@ -775,9 +724,39 @@ impl Shell {
                 self.slider_row(&STRENGTH, t, cx),
                 t,
             ))
+    }
+
+    fn backdrop_part(&self, t: Theme, cx: &Context<Self>) -> Div {
+        let look = &self.settings.look;
+        let solid = look.backdrop != Backdrop::Light && look.surface == Surface::Solid;
+        let about = match solid {
+            true => "Solid panels cover most of it. Glass or no panels show more.",
+            false => "It moves while music plays, unless animations are calm or off.",
+        };
+        div()
+            .child(setting(
+                "Behind everything",
+                about,
+                self.choice(
+                    "backdrop",
+                    &[
+                        ("Light", Backdrop::Light),
+                        ("Stars", Backdrop::Stars),
+                        ("Horizon", Backdrop::Horizon),
+                        ("Rays", Backdrop::Rays),
+                        ("Waves", Backdrop::Waves),
+                        ("Dots", Backdrop::Dots),
+                    ],
+                    look.backdrop,
+                    |s, v| s.look.backdrop = v,
+                    t,
+                    cx,
+                ),
+                t,
+            ))
             .child(setting(
                 "Glow",
-                "How bright the light behind everything is. Text stays readable at any setting.",
+                "How bright it is. Text stays readable at any setting.",
                 self.slider_row(&GLOW, t, cx),
                 t,
             ))
@@ -908,7 +887,7 @@ impl Shell {
                         t,
                         cx.listener(|this, _, _, cx| {
                             let text = this.settings.look.to_text();
-                            cx.write_to_clipboard(ClipboardItem::new_string(text));
+                            crate::outside::copy(text, cx);
                             this.announce("Look copied.", cx);
                         }),
                     ))
@@ -940,7 +919,7 @@ impl Shell {
     }
 
     fn paste_look(&mut self, cx: &mut Context<Self>) {
-        let text = cx.read_from_clipboard().and_then(|item| item.text());
+        let text = crate::outside::copied(cx);
         match text.as_deref().and_then(Look::from_text) {
             Some(look) => {
                 self.settings.look = look;
@@ -995,6 +974,97 @@ pub(super) fn tile(
         .child(picture(look, song.palette(look), width - 14.0))
 }
 
+/// The cover of the card in a small picture, the way the look shows it.
+fn small_stand(stand: Stand, wide: f32, t: Theme) -> Div {
+    let cover = |side: f32| {
+        div()
+            .size(px(side))
+            .flex_none()
+            .rounded(px(2.0))
+            .bg(t.signal.opacity(0.75))
+    };
+    let dark = hsla(t.signal.h, 0.12, 0.07, 1.0);
+    match stand {
+        Stand::Plain => cover(wide),
+        Stand::Record => {
+            let side = wide * 0.8;
+            div()
+                .relative()
+                .h(px(side))
+                .child(
+                    div()
+                        .absolute()
+                        .right(px(0.0))
+                        .size(px(side * 0.95))
+                        .top(px(side * 0.025))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(gpui::white().opacity(0.25))
+                        .bg(dark),
+                )
+                .child(cover(side).bg(t.signal).absolute())
+        }
+        Stand::Frame => div()
+            .p(px(3.0))
+            .pb(px(8.0))
+            .rounded(px(1.0))
+            .bg(hsla(0.11, 0.3, 0.96, 1.0))
+            .child(cover(wide - 6.0)),
+        Stand::Tape => {
+            let reel = || div().size(px(5.0)).rounded_full().bg(gpui::white());
+            div().child(cover(wide)).child(
+                div()
+                    .mt(px(4.0))
+                    .h(px(13.0))
+                    .w(px(wide))
+                    .rounded(px(2.0))
+                    .bg(dark)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(wide * 0.22))
+                    .child(reel())
+                    .child(reel()),
+            )
+        }
+    }
+}
+
+/// The song's line in a small picture.
+fn small_line(line: Line, width: f32, t: Theme) -> Div {
+    let played = width * 0.18;
+    let row = div().flex_1().flex().items_center().overflow_hidden();
+    let (wide, apart, bars) = match line {
+        Line::Bar | Line::Thin => {
+            let tall = if line == Line::Bar { 2.0 } else { 1.0 };
+            let done = div().h_full().w(px(played)).bg(t.flow(90.0));
+            return row.child(
+                div()
+                    .h(px(tall))
+                    .w_full()
+                    .rounded_full()
+                    .bg(t.wash(0.25))
+                    .child(done),
+            );
+        }
+        Line::Wave => (1.5, 1.5, 120),
+        Line::Blocks => (5.0, 1.5, 60),
+    };
+    let heights: Vec<f32> = match line {
+        Line::Wave => scene::outline("a small one", bars).collect(),
+        _ => vec![0.45; bars],
+    };
+    row.gap(px(apart))
+        .children(heights.into_iter().enumerate().map(|(i, tall)| {
+            let on = i as f32 * (wide + apart) < played;
+            div()
+                .w(px(wide))
+                .h(px((tall * 9.0).max(1.5)))
+                .flex_none()
+                .bg(if on { t.signal } else { t.wash(0.25) })
+        }))
+}
+
 /// The app's own layout, drawn small.
 pub(super) fn picture(look: &Look, p: Palette, width: f32) -> Div {
     let t = Theme::from(p);
@@ -1028,6 +1098,7 @@ pub(super) fn picture(look: &Look, p: Palette, width: f32) -> Div {
             .bg(color)
     };
     let names = look.rail == Rail::Names;
+    let card_wide = width * if look.big_card { 0.27 } else { 0.21 };
     let library = sheet()
         .w(px(if names { width * 0.21 } else { 14.0 }))
         .h_full()
@@ -1092,20 +1163,7 @@ pub(super) fn picture(look: &Look, p: Palette, width: f32) -> Div {
             .gap(px(4.0))
             .px(px(5.0))
             .child(div().size(px(7.0)).rounded_full().flex_none().bg(t.signal))
-            .child(
-                div()
-                    .flex_1()
-                    .h(px(2.0))
-                    .rounded_full()
-                    .bg(t.wash(0.25))
-                    .child(
-                        div()
-                            .h_full()
-                            .w(px(width * 0.18))
-                            .rounded_full()
-                            .bg(t.flow(90.0)),
-                    ),
-            )
+            .child(small_line(look.line, width, t))
     };
     let size = match look.titles {
         Titles::Small => 11.0,
@@ -1143,19 +1201,14 @@ pub(super) fn picture(look: &Look, p: Palette, width: f32) -> Div {
         });
     let card = (look.card != Card::Hidden).then(|| {
         sheet()
-            .w(px(width * 0.21))
+            .w(px(card_wide))
             .h_full()
             .flex_none()
             .p(px(4.0))
             .flex()
             .flex_col()
             .gap(px(4.0))
-            .child(
-                div()
-                    .size(px(width * 0.21 - 10.0))
-                    .rounded(px(2.0))
-                    .bg(t.signal.opacity(0.75)),
-            )
+            .child(small_stand(look.stand, card_wide - 10.0, t))
             .child(bar(width * 0.14, 3.0, t.text))
             .child(bar(width * 0.1, 3.0, t.muted.opacity(0.7)))
     });
@@ -1191,6 +1244,7 @@ pub(super) fn picture(look: &Look, p: Palette, width: f32) -> Div {
             linear_color_stop(p.lights[0].opacity(0.85), 0.0),
             linear_color_stop(p.lights[2].opacity(0.7), 1.0),
         )))
+        .children(scene::backdrop(look.backdrop, p, 0.0))
         .child(
             div()
                 .absolute()
@@ -1214,11 +1268,11 @@ mod tests {
     #[test]
     fn the_parts_together_cover_the_whole_look() {
         let mut look = Look::of(Skin::Kelp);
-        for (part, ..) in Part::ALL {
+        for part in Part::ALL {
             assert!(!part.is_changed(&look), "{part:?}");
         }
         let other = Look::of(Skin::Terminal);
-        for (part, ..) in Part::ALL {
+        for part in Part::ALL {
             part.copy(&other, &mut look);
         }
         // The skin itself is what the parts are compared with.
@@ -1239,7 +1293,6 @@ mod tests {
         };
         let changed: Vec<Part> = Part::ALL
             .into_iter()
-            .map(|(part, ..)| part)
             .filter(|part| part.is_changed(&look))
             .collect();
         assert_eq!(changed, [Part::Shapes]);

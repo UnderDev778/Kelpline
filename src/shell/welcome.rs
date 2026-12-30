@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use gpui::{AnyElement, Context, Div, FontWeight, SharedString, div, prelude::*};
+use kelp_embed::Errand;
 use kelp_windows::official;
 
 use super::{
@@ -83,11 +84,10 @@ fn usual_folder() -> Option<PathBuf> {
 }
 
 impl Shell {
-    /// Whether nothing was set up yet.
+    /// Whether the welcome wasn't seen to its end. What is set up by then doesn't count:
+    /// "Set it all up for me" saves folders and a player before its last button.
     pub(super) fn is_new(&self) -> bool {
-        let s = &self.settings;
-        let used = s.soloist.is_some() || s.linked || self.is_borrowed() || !s.music.is_empty();
-        !used && !s.welcomed && s.last.is_none()
+        !self.settings.welcomed
     }
 
     pub(super) fn welcome(&mut self, cx: &mut Context<Self>) {
@@ -159,7 +159,11 @@ impl Shell {
             .map(|foot| match last {
                 true => foot.child(button(
                     "welcome-later",
-                    "Decide later",
+                    // Whoever looks at it again has music already.
+                    match self.is_blank() {
+                        true => "Decide later",
+                        false => "Done",
+                    },
                     false,
                     t,
                     cx.listener(|this, _, _, cx| this.end_welcome(cx)),
@@ -314,6 +318,11 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(px(20.0))
+            // It moves everything below it, so nothing should be above it.
+            .child(part(
+                "Size of everything",
+                self.slider_row(&SIZE, t, cx).into_any_element(),
+            ))
             .child(part(
                 "Songs in lists",
                 self.choice("rows", &rows, look.rows, |s, v| s.look.rows = v, t, cx)
@@ -340,11 +349,9 @@ impl Shell {
                 "The song that plays",
                 self.choice("card", &cards, look.card, |s, v| s.look.card = v, t, cx)
                     .into_any_element(),
-            ))
-            .child(part(
-                "Size of everything",
-                self.slider_row(&SIZE, t, cx).into_any_element(),
             ));
+        // It doesn't grow with everything else, or it would no longer fit beside the choices.
+        let wide = 480.0 * 100.0 / f32::from(look.size.max(100));
         div()
             .child(title("Make it yours"))
             .child(label("The small window shows what you get.", t.muted))
@@ -354,10 +361,10 @@ impl Shell {
                     .flex()
                     .gap(px(44.0))
                     .child(choices)
-                    .child(div().w(px(480.0)).flex_none().child(picture(
+                    .child(div().w(px(wide)).flex_none().child(picture(
                         look,
                         self.tones.palette(look),
-                        480.0,
+                        wide,
                     ))),
             )
     }
@@ -426,27 +433,16 @@ impl Shell {
                 }),
             ),
             false => button("get-spotify", "Get Spotify's app", false, t, |_, _, cx| {
-                cx.open_url("https://www.spotify.com/download/windows/")
+                crate::outside::open("https://www.spotify.com/download/windows/", cx)
             }),
         };
-        let small = button(
-            "source-small",
-            "Sign in",
-            true,
-            t,
-            cx.listener(|this, _, _, cx| {
-                this.end_welcome(cx);
-                this.use_small(cx);
-                this.sign_in_small(cx);
-            }),
-        );
         let mut files = Vec::new();
         if let Some(folder) = usual_folder() {
             files.push(
                 button(
                     "source-music",
                     "Use my Music folder",
-                    true,
+                    false,
                     t,
                     cx.listener(move |this, _, _, cx| {
                         this.end_welcome(cx);
@@ -461,7 +457,7 @@ impl Shell {
             button(
                 "source-folder",
                 "Choose a folder",
-                files.is_empty(),
+                false,
                 t,
                 cx.listener(|this, _, _, cx| {
                     this.end_welcome(cx);
@@ -471,53 +467,122 @@ impl Shell {
             )
             .into_any_element(),
         );
-        let own = button(
-            "source-own",
-            "Set it up",
+        let playlists = button(
+            "source-playlists",
+            "Bring them here",
             false,
             t,
             cx.listener(|this, _, _, cx| {
                 this.end_welcome(cx);
-                this.begin_assist(cx);
+                if !this.settings.small_player {
+                    this.use_small(cx);
+                }
+                this.bring_playlists(cx);
             }),
         );
+        let ways = self.more_ways.then(|| {
+            [
+                source(
+                    icon::heart,
+                    "Spotify, with my playlists",
+                    "Premium",
+                    "Shows your playlists and liked songs in Kelpline. Spotify wants a form for that, which is filled in for you.",
+                    vec![playlists.into_any_element()],
+                ),
+                source(
+                    icon::out,
+                    "Spotify, through its app",
+                    "Free is enough",
+                    "Spotify's app plays, and Kelpline shows the song and controls it.",
+                    vec![app.into_any_element()],
+                ),
+            ]
+        });
+        let unfold = div().flex().child(
+            div()
+                .id("more-ways")
+                .tab_index(0)
+                .h(px(40.0))
+                .px(px(14.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .rounded(corner(20.0))
+                .border_1()
+                .border_color(t.ring.opacity(0.0))
+                .cursor_pointer()
+                .hover(|s| s.bg(t.wash(0.08)))
+                .focus_visible(|s| s.border_color(t.ring))
+                .child(label("More ways", t.text).font_weight(FontWeight::BOLD))
+                .child(glyph(
+                    if self.more_ways {
+                        icon::down
+                    } else {
+                        icon::onward
+                    },
+                    18.0,
+                    t.muted,
+                ))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.more_ways = !this.more_ways;
+                    cx.notify();
+                })),
+        );
         div()
-            .child(title("Where is your music?"))
-            .child(label("Pick one to start with. You can add the others later.", t.muted))
+            .child(title("Get your music"))
+            .child(label("You can add the other one later.", t.muted))
             .child(
                 div()
                     .mt(px(20.0))
                     .flex()
                     .flex_col()
                     .gap(px(12.0))
+                    .child(self.main_way(t, cx))
                     .child(source(
                         icon::files,
-                        "On this PC",
+                        "Music on this PC",
                         "Works right away",
                         "Plays your own MP3, FLAC, M4A, OGG and WAV files.",
                         files,
                     ))
-                    .child(source(
-                        icon::play,
-                        "Spotify, with any account",
-                        "Free is enough",
-                        "Sign in once. Spotify's small player plays in Kelpline's window, with its ads. Its app isn't needed.",
-                        vec![small.into_any_element()],
-                    ))
-                    .child(source(
-                        icon::star,
-                        "Spotify, all built in",
-                        "Premium, 5 minutes once",
-                        "Uses the least memory, with your playlists and search in Kelpline. It shows you each step.",
-                        vec![own.into_any_element()],
-                    ))
-                    .child(source(
-                        icon::out,
-                        "Spotify, through its app",
-                        "Free is enough",
-                        "Spotify's app plays, and Kelpline shows the song and controls it.",
-                        vec![app.into_any_element()],
-                    )),
+                    .child(unfold)
+                    .children(ways.into_iter().flatten()),
+            )
+    }
+
+    /// The way for nearly everybody, which is one press and Spotify's own page.
+    fn main_way(&self, t: Theme, cx: &Context<Self>) -> Div {
+        div()
+            .px(px(26.0))
+            .py(px(24.0))
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .rounded(corner(22.0))
+            .bg(t.signal.opacity(0.16))
+            .child(
+                div().child(heading("Every song on Spotify", t)).child(label(
+                    "One login on Spotify's own page, with a Free or Premium account. No code, no key, and its app isn't needed.",
+                    t.muted,
+                )),
+            )
+            .child(
+                div().flex().child(
+                    button(
+                        "source-small",
+                        "Log in with Spotify",
+                        true,
+                        t,
+                        cx.listener(|this, _, _, cx| {
+                            this.end_welcome(cx);
+                            this.log_in(cx);
+                        }),
+                    )
+                    .h(px(52.0))
+                    .px(px(30.0))
+                    .rounded(corner(26.0))
+                    .text_size(px(18.0)),
+                ),
             )
     }
 }
@@ -531,13 +596,21 @@ enum Stage {
     Pick,
 }
 
-/// The guided setup. It watches what the user copies, so that nothing has to be pasted.
+/// The guided setup of the playlists in one's own browser, and of lossless. It watches what
+/// the user copies, so that nothing has to be pasted.
 #[derive(Default)]
 pub(super) struct Assist {
     /// What was copied before the current step, which can't be meant for it.
     seen: String,
     /// Whether something that looks like the key was copied since.
     key_ready: bool,
+    /// Whether the user does it in their own browser, and not in Kelpline's window.
+    pub outside: bool,
+    /// Whether it goes on to the player with lossless, which wants a key. Bringing the
+    /// playlists ends with the account.
+    pub lossless: bool,
+    /// Why the player couldn't be downloaded.
+    pub problem: Option<SharedString>,
 }
 
 /// Exactly what Spotify's client IDs look like, so that nothing else is taken for one.
@@ -549,11 +622,14 @@ fn is_client_id(text: &str) -> bool {
 const WATCH: std::time::Duration = std::time::Duration::from_millis(600);
 
 impl Shell {
-    pub(super) fn begin_assist(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn begin_assist(&mut self, lossless: bool, cx: &mut Context<Self>) {
         let watching = self.assist.is_some();
         self.assist = Some(Assist {
-            seen: super::copied_text(cx).unwrap_or_default(),
+            seen: crate::outside::copied(cx).unwrap_or_default(),
             key_ready: false,
+            outside: false,
+            lossless,
+            problem: None,
         });
         self.go_home(cx);
         if !watching {
@@ -588,25 +664,31 @@ impl Shell {
     /// Looks at what was copied, and goes on by itself when a step is done. Returns
     /// whether there is still something to watch for.
     fn watch_copied(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.assist.is_none() {
+        let Some(assist) = &self.assist else {
             return false;
-        }
-        if self.now.logged_in && !self.on_files && self.has_account() {
+        };
+        // The small player says that it is signed in as well, but it isn't what is set up.
+        let plays = self.now.logged_in && !self.on_files && !self.is_borrowed();
+        if self.has_account() && (plays || !assist.lossless) {
+            let done = match assist.lossless {
+                true => "All set. Pick something to play.",
+                false => "Your playlists are here.",
+            };
             self.end_assist(cx);
-            self.announce("All set. Pick something to play.", cx);
+            self.announce(done, cx);
             return false;
         }
         let stage = self.assist_stage();
         if stage == Stage::Player && self.settings.soloist.is_none() && !self.fetching {
             // Asked for with "Set it up", which says so.
-            if !matches!(&self.link, Link::Off { problem: Some(_) }) {
+            if self.assist.as_ref().is_some_and(|a| a.problem.is_none()) {
                 self.fetch_player(cx);
             }
         }
         if !matches!(stage, Stage::Account | Stage::Key) {
             return true;
         }
-        let copied = super::copied_text(cx).unwrap_or_default();
+        let copied = crate::outside::copied(cx).unwrap_or_default();
         let Some(assist) = self.assist.as_mut().filter(|a| a.seen != copied) else {
             return true;
         };
@@ -635,29 +717,31 @@ impl Shell {
         let stage = self.assist_stage();
         let problem = match (&self.account, &self.link) {
             (Account::SignedOut { problem }, _) => problem.clone(),
-            (_, Link::Off { problem }) if stage != Stage::Key => problem.clone(),
+            _ if stage == Stage::Player && assist.problem.is_some() => assist.problem.clone(),
+            (_, Link::Off { problem }) if stage == Stage::Pick => problem.clone(),
             _ => None,
         };
-        let account = vec![
-            button(
-                "assist-create",
-                "Open Spotify's page",
-                true,
-                t,
-                cx.listener(|_, _, _, cx| {
-                    let address = kelp_spotify::auth::REGISTERED_REDIRECT.to_owned();
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(address));
-                    cx.open_url("https://developer.spotify.com/dashboard/create");
-                }),
-            ),
-            button(
+        let mut account = vec![button(
+            "assist-create",
+            "Open Spotify's page",
+            true,
+            t,
+            cx.listener(|this, _, _, cx| {
+                if let Some(assist) = &mut this.assist {
+                    assist.outside = false;
+                }
+                this.visit(Errand::MakeApp, cx);
+            }),
+        )];
+        if assist.outside {
+            account.push(button(
                 "sign-in",
-                "Use the code I copied",
+                "I copied the Client ID",
                 false,
                 t,
                 cx.listener(|this, _, _, cx| this.sign_in(cx)),
-            ),
-        ];
+            ));
+        }
         let key = vec![
             button(
                 "assist-key",
@@ -670,7 +754,7 @@ impl Shell {
                         .client()
                         .and_then(|c| Some(c.account()?.id().as_str().to_owned()));
                     let app = app.unwrap_or_default();
-                    cx.open_url(&format!("{}/{app}", super::DASHBOARD_URL));
+                    crate::outside::open(&format!("{}/{app}", super::DASHBOARD_URL), cx);
                 }),
             ),
             button(
@@ -682,7 +766,7 @@ impl Shell {
             ),
         ];
         let pick = vec![button("open-app", "Open Spotify", true, t, |_, _, cx| {
-            cx.open_url(SPOTIFY_APP)
+            crate::outside::open(SPOTIFY_APP, cx)
         })];
         let retry = vec![button(
             "assist-again",
@@ -700,14 +784,19 @@ impl Shell {
         let steps: [Part; 4] = [
             (
                 Stage::Account,
-                "Make your code on Spotify's page",
-                &[
-                    "Press the button and sign in with your usual Spotify account.",
-                    "Name and description can be anything, for example \"My player\".",
-                    "Click into the box \"Redirect URIs\", press Ctrl+V and then Add. Kelpline has already copied what belongs there.",
-                    "Tick \"Web API\", then save.",
-                    "Copy the \"Client ID\" that appears. Kelpline notices and goes on by itself.",
-                ],
+                "Make your entry with Spotify",
+                match assist.outside {
+                    true => &[
+                        "In your browser, choose any name. Press Ctrl+V in the box \"Redirect URIs\" and then Add.",
+                        "Tick \"Web API\" and Spotify's terms, and press Save.",
+                        "Copy the \"Client ID\", and Kelpline goes on by itself.",
+                    ],
+                    false => &[
+                        "Press the button and log in with your usual Spotify account.",
+                        "Kelpline fills in the form. Read and tick Spotify's terms, then press Save.",
+                        "Press Agree on the page after that. The rest happens by itself.",
+                    ],
+                },
                 account,
             ),
             (
@@ -735,10 +824,23 @@ impl Shell {
                 pick,
             ),
         ];
+        let (name, about, many) = match assist.lossless {
+            true => (
+                "Set up lossless",
+                "Only for lossless, with Premium, and only once. Everything else in Kelpline works without this.",
+                steps.len(),
+            ),
+            false => (
+                "Bring your playlists",
+                "Only once. Spotify wants this before it shows them in Kelpline.",
+                1,
+            ),
+        };
         let steps = steps
             .into_iter()
+            .take(many)
             .enumerate()
-            .map(|(i, (own, name, lines, act))| {
+            .map(|(i, (own, what, lines, act))| {
                 let (done, open) = ((own as usize) < stage as usize, own == stage);
                 let mark = match done {
                     true => glyph(icon::check, 20.0, t.on_signal).into_any_element(),
@@ -768,7 +870,7 @@ impl Shell {
                             .flex_1()
                             .min_w_0()
                             .pt(px(5.0))
-                            .child(heading(name, t))
+                            .child(heading(what, t))
                             .when(open, |d| {
                                 d.children(lines.iter().map(|line| {
                                     div()
@@ -788,11 +890,8 @@ impl Shell {
         Some(
             div()
                 .max_w(px(720.0))
-                .child(title("Set up Spotify"))
-                .child(label(
-                    "Only once. A friend with Premium can also send you their code; then copy it and skip to signing in.",
-                    t.muted,
-                ))
+                .child(title(name))
+                .child(label(about, t.muted))
                 .child(div().mt(px(14.0)).children(steps))
                 .child(actions().child(button(
                     "assist-stop",
@@ -801,7 +900,9 @@ impl Shell {
                     t,
                     cx.listener(|this, _, _, cx| this.end_assist(cx)),
                 )))
-                .when(stage == Stage::Account, |page| page.child(self.terms(t, cx))),
+                .when(stage == Stage::Account, |page| {
+                    page.child(self.terms(t, cx))
+                }),
         )
     }
 }

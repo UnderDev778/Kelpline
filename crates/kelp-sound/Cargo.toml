@@ -6,6 +6,7 @@ publish = false
 description = "Sound outputs and the optional boost through Equalizer APO"
 
 [dependencies]
+sha2 = "0.10"
 wasapi = "0.28.0"
 windows-registry = "0.101.0"
 

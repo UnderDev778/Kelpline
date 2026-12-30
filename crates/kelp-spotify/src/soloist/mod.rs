@@ -3,3 +3,4 @@
 pub mod client;
 pub mod own;
 pub mod protocol;
+pub mod quality;

@@ -7,7 +7,7 @@ use std::cell::Cell;
 
 use gpui::Pixels;
 
-use crate::settings::{Card, Font, Look, Player, Rail, Rows, Shadow, Surface, Titles};
+use crate::settings::{Card, Font, Line, Look, Player, Rail, Rows, Shadow, Stand, Surface, Titles};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
@@ -31,6 +31,9 @@ pub struct Shape {
     pub titles: Titles,
     pub player: Player,
     pub card: Card,
+    pub big_card: bool,
+    pub stand: Stand,
+    pub line: Line,
     pub rail: Rail,
 }
 
@@ -65,6 +68,9 @@ impl From<&Look> for Shape {
             titles: look.titles,
             player: look.player,
             card: look.card,
+            big_card: look.big_card,
+            stand: look.stand,
+            line: look.line,
             rail: look.rail,
         }
     }
@@ -80,6 +86,11 @@ impl Shape {
         }
     }
 
+    /// How wide the card with the playing song is.
+    pub fn card_width(&self) -> f32 {
+        if self.big_card { 364.0 } else { 284.0 }
+    }
+
     /// The size of a page's title.
     pub fn title_size(&self) -> f32 {
         match self.titles {
@@ -92,6 +103,16 @@ impl Shape {
 
 thread_local! {
     static SHAPE: Cell<Shape> = Cell::new(Shape::from(&Look::default()));
+    static ROOM: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the library makes room for a page that has a list of its own.
+pub fn makes_room() -> bool {
+    ROOM.get()
+}
+
+pub fn make_room(wanted: bool) {
+    ROOM.set(wanted);
 }
 
 pub fn shape() -> Shape {

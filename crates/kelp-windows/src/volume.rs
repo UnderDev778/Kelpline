@@ -83,7 +83,7 @@ fn parent_of(process: u32) -> Option<u32> {
     all.into_iter().find(|p| p.id == process).map(|p| p.parent)
 }
 
-fn path_of(process: u32) -> Option<String> {
+pub(crate) fn path_of(process: u32) -> Option<String> {
     let mut path = [0u16; 1024];
     let mut length = path.len() as u32;
     // SAFETY: the length is that of the buffer, and the handle is closed again.

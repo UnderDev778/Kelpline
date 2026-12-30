@@ -3,10 +3,10 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, EntityInputHandler,
-    EventEmitter, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Pixels, Point, Render, ShapedLine, SharedString, TextRun, UTF16Selection, UnderlineStyle,
-    Window, actions, canvas, div, fill, point, prelude::*, size,
+    App, Bounds, Context, CursorStyle, ElementInputHandler, EntityInputHandler, EventEmitter,
+    FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
+    Render, ShapedLine, SharedString, TextRun, UTF16Selection, UnderlineStyle, Window, actions,
+    canvas, div, fill, point, prelude::*, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -228,7 +228,7 @@ impl TextInput {
         let selection = self.editor.selection();
         if !selection.is_empty() {
             let text = self.editor.text[selection].to_owned();
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            crate::outside::copy(text, cx);
         }
     }
 
@@ -488,7 +488,7 @@ impl Render for TextInput {
                 });
             }))
             .on_action(cx.listener(|this, _: &Paste, w, cx| {
-                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                if let Some(text) = crate::outside::copied(cx) {
                     this.edit(w, cx, |t| {
                         t.replace(None, &text);
                     });

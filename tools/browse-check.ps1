@@ -138,7 +138,7 @@ if ($Parts -contains 1) {
         [void](Test-Asked 'made3/items')
         Start-Sleep -Milliseconds 1200
         Push-Click 560 315 100
-        Test-That 'if Spotify refuses, the song is played by itself' (Test-Told '"command":"play","type":"command","uri":"spotify:track:made1"')
+        Test-That 'if Spotify refuses, the song is played by itself' (Test-Told '"command":"play"[^\r\n]*"uri":"spotify:track:made1"')
         Test-That 'and the next ones are queued' (Test-Told '(?s)"play".*"add_to_queue".*spotify:track:made2"')
         Start-Sleep -Milliseconds 500; Save-Shot 'alone'
         foreach ($front in $false, $true) {

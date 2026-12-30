@@ -446,8 +446,8 @@ impl Shell {
             (true, _) => {
                 let go = cx.listener(|this, _, _, cx| this.sign_in_small(cx));
                 Some(ask(
-                    "Sign in to Spotify once to hear whole songs. A Free account is enough.",
-                    button("home-sign-in", "Sign in to Spotify", true, t, go),
+                    "Log in once to hear whole songs. A Free account is enough.",
+                    button("home-sign-in", "Log in with Spotify", true, t, go),
                 ))
             }
             (_, true) => {

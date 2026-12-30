@@ -63,10 +63,18 @@ choices! {
     Skin {
         Kelp, Drift, Paper, Ledger, Poster, Black, Terminal, Aurora, Sunset, Ocean, Nebula,
         Vapor, Ember, Midnight, Meadow, Sakura, Arcade, Mono, Halo, Prism, Duet, Velvet, Neon,
-        Cassette, Bloom,
+        Cassette, Bloom, Turntable, Mixtape, Snapshot, Outrun, Observatory, Sunburst, Tide,
+        Halftone,
     }
     /// Where the now-playing card is.
     Card { Right, Left, Hidden }
+    /// How the cover is shown on that card: by itself, with a turning record behind it, in
+    /// a frame like a photo's, or above a tape. The cover itself always stays whole.
+    Stand { Plain, Record, Frame, Tape }
+    /// What is drawn behind the panels, on top of the light.
+    Backdrop { Light, Stars, Horizon, Rays, Waves, Dots }
+    /// How the place in the song is shown.
+    Line { Bar, Wave, Blocks, Thin }
     /// What the list of playlists shows.
     Rail { Names, Covers }
     /// Calm keeps the fades but stops the drifting light.
@@ -76,13 +84,23 @@ choices! {
     Font { Sofia, Segoe, Bahnschrift, Verdana, Georgia, Consolas }
     /// How Soloist evens out the loudness of songs. Off leaves each as it was made.
     Loudness { Normal, Quiet, Loud, Off }
+    /// How finely Soloist streams. The first one is whatever Spotify chooses.
+    Quality { Spotifys, High, VeryHigh, Lossless }
     OnClose { Quit, Minimise }
 }
 
 impl Skin {
-    /// In the order they are offered: those in the colours of the song, those with
-    /// colours of their own, and the light ones.
-    pub const ALL: [Skin; 25] = [
+    /// In the order they are offered: those that are built differently, those in the
+    /// colours of the song, those with colours of their own, and the light ones.
+    pub const ALL: [Skin; 33] = [
+        Skin::Turntable,
+        Skin::Observatory,
+        Skin::Outrun,
+        Skin::Tide,
+        Skin::Sunburst,
+        Skin::Snapshot,
+        Skin::Mixtape,
+        Skin::Halftone,
         Skin::Kelp,
         Skin::Halo,
         Skin::Prism,
@@ -152,6 +170,11 @@ pub struct Look {
     pub ink: Ink,
     pub player: Player,
     pub card: Card,
+    /// Whether that card is wide, with a larger cover.
+    pub big_card: bool,
+    pub stand: Stand,
+    pub line: Line,
+    pub backdrop: Backdrop,
     pub rail: Rail,
     pub up_next: bool,
     pub movement: Movement,
@@ -190,6 +213,10 @@ impl Default for Look {
             ink: Ink::Plain,
             player: Player::Docked,
             card: Card::Right,
+            big_card: false,
+            stand: Stand::Plain,
+            line: Line::Bar,
+            backdrop: Backdrop::Light,
             rail: Rail::Names,
             up_next: true,
             movement: Movement::Full,
@@ -581,6 +608,178 @@ impl Look {
                 always_drift: true,
                 ..plain
             },
+            // The ones that are built differently, not only coloured differently.
+            Skin::Turntable => Self {
+                blend: Blend::Single,
+                strength: 85,
+                glow: 70,
+                surface: Surface::Solid,
+                blur: 0,
+                tint: 35,
+                corners: 60,
+                gap: 14,
+                title_font: Font::Georgia,
+                titles: Titles::Large,
+                card: Card::Left,
+                big_card: true,
+                stand: Stand::Record,
+                line: Line::Wave,
+                rail: Rail::Covers,
+                ..plain
+            },
+            Skin::Mixtape => Self {
+                mode: Mode::Light,
+                colours: Colours::Own,
+                hue: 22,
+                spread: 70,
+                strength: 130,
+                glow: 65,
+                surface: Surface::Solid,
+                shadow: Shadow::Hard,
+                blur: 0,
+                corners: 40,
+                border: 20,
+                gap: 16,
+                rows: Rows::Compact,
+                font: Font::Verdana,
+                title_font: Font::Verdana,
+                titles: Titles::Small,
+                stand: Stand::Tape,
+                line: Line::Blocks,
+                ..plain
+            },
+            Skin::Snapshot => Self {
+                mode: Mode::Light,
+                strength: 90,
+                glow: 70,
+                surface: Surface::Bare,
+                shadow: Shadow::None,
+                blur: 0,
+                corners: 30,
+                border: 0,
+                gap: 22,
+                rows: Rows::Roomy,
+                font: Font::Georgia,
+                title_font: Font::Georgia,
+                titles: Titles::Large,
+                card: Card::Left,
+                big_card: true,
+                stand: Stand::Frame,
+                line: Line::Thin,
+                backdrop: Backdrop::Dots,
+                player: Player::Floating,
+                rail: Rail::Covers,
+                movement: Movement::Calm,
+                ..plain
+            },
+            Skin::Outrun => Self {
+                colours: Colours::Own,
+                hue: 318,
+                spread: 80,
+                strength: 160,
+                surface: Surface::Bare,
+                shadow: Shadow::None,
+                blur: 0,
+                corners: 10,
+                border: 10,
+                gap: 16,
+                rows: Rows::Compact,
+                font: Font::Bahnschrift,
+                title_font: Font::Bahnschrift,
+                titles: Titles::Large,
+                ink: Ink::Tinted,
+                player: Player::Top,
+                line: Line::Wave,
+                backdrop: Backdrop::Horizon,
+                always_drift: true,
+                ..plain
+            },
+            Skin::Observatory => Self {
+                colours: Colours::Own,
+                hue: 226,
+                spread: 34,
+                strength: 90,
+                glow: 45,
+                surface: Surface::Bare,
+                shadow: Shadow::None,
+                blur: 0,
+                corners: 90,
+                border: 0,
+                gap: 22,
+                font: Font::Segoe,
+                title_font: Font::Segoe,
+                titles: Titles::Large,
+                player: Player::Floating,
+                big_card: true,
+                stand: Stand::Record,
+                line: Line::Thin,
+                backdrop: Backdrop::Stars,
+                rail: Rail::Covers,
+                always_drift: true,
+                ..plain
+            },
+            Skin::Sunburst => Self {
+                blend: Blend::Contrast,
+                strength: 145,
+                surface: Surface::Solid,
+                blur: 0,
+                tint: 25,
+                corners: 100,
+                gap: 26,
+                rows: Rows::Roomy,
+                title_font: Font::Bahnschrift,
+                titles: Titles::Large,
+                player: Player::Floating,
+                rail: Rail::Covers,
+                big_card: true,
+                line: Line::Blocks,
+                backdrop: Backdrop::Rays,
+                always_drift: true,
+                ..plain
+            },
+            Skin::Tide => Self {
+                colours: Colours::Own,
+                hue: 188,
+                spread: 34,
+                strength: 135,
+                blur: 25,
+                tint: 18,
+                corners: 120,
+                gap: 18,
+                font: Font::Segoe,
+                title_font: Font::Segoe,
+                titles: Titles::Large,
+                card: Card::Left,
+                line: Line::Wave,
+                backdrop: Backdrop::Waves,
+                always_drift: true,
+                ..plain
+            },
+            Skin::Halftone => Self {
+                mode: Mode::Light,
+                colours: Colours::Own,
+                hue: 352,
+                spread: 60,
+                strength: 160,
+                glow: 90,
+                surface: Surface::Solid,
+                shadow: Shadow::Hard,
+                blur: 0,
+                corners: 0,
+                border: 40,
+                gap: 24,
+                rows: Rows::Roomy,
+                row_lines: true,
+                font: Font::Bahnschrift,
+                title_font: Font::Bahnschrift,
+                titles: Titles::Large,
+                player: Player::Top,
+                stand: Stand::Frame,
+                line: Line::Blocks,
+                backdrop: Backdrop::Dots,
+                movement: Movement::Calm,
+                ..plain
+            },
         }
     }
 
@@ -594,6 +793,11 @@ impl Look {
         if kept.movement == Movement::Off {
             self.movement = Movement::Off;
         }
+    }
+
+    /// Whether it differs from the usual one in what is drawn, not only in how.
+    pub fn is_built_differently(&self) -> bool {
+        self.stand != Stand::Plain || self.backdrop != Backdrop::Light || self.line != Line::Bar
     }
 
     /// Whether anything was changed since this look was put on.
@@ -651,6 +855,8 @@ pub struct Output {
 #[serde(default)]
 pub struct Sound {
     pub loudness: Loudness,
+    /// `None` until it is chosen here, so that what is set elsewhere stays.
+    pub quality: Option<Quality>,
     /// `None` follows whatever Windows uses.
     pub output: Option<Output>,
     pub exclusive: bool,
@@ -673,6 +879,7 @@ impl Default for Sound {
     fn default() -> Self {
         Self {
             loudness: Loudness::Normal,
+            quality: None,
             output: None,
             exclusive: false,
             volume: None,

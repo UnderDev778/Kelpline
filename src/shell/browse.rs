@@ -480,8 +480,14 @@ impl Shell {
             None => div()
                 .size(px(side))
                 .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
                 .rounded(round)
                 .bg(t.raised)
+                .when(address.is_none() && side >= 32.0, |empty| {
+                    empty.child(glyph(icon::disc, side * 0.42, t.muted.opacity(0.7)))
+                })
                 .into_any_element(),
         }
     }

@@ -329,7 +329,7 @@ impl Shell {
                                     "Open in Spotify",
                                     false,
                                     t,
-                                    move |_, _, cx| cx.open_url(&address),
+                                    move |_, _, cx| crate::outside::open(&address, cx),
                                 )
                             })),
                     ),

@@ -1,41 +1,249 @@
-//! The settings page. Every change shows at once and is saved by itself.
+//! The settings: a list of pages at the side with a search box above it, and the open one
+//! next to it. Every change shows at once and is saved by itself.
 
 use std::time::{Duration, Instant};
 
-use gpui::{AnyElement, Context, Div, FontWeight, SharedString, div, prelude::*};
+use gpui::{AnyElement, Context, Div, FontWeight, SharedString, div, point, prelude::*};
 
 use super::{
-    DASHBOARD_URL, Link, PLAN_URL, SOLOIST_URL, SPOTIFY_APP, Shell,
-    browse::{Place, clickable},
+    Link, PLAN_URL, SOLOIST_URL, SPOTIFY_APP, Shell,
+    browse::{Place, clickable, tip},
     playback::Sleep,
     tuner::set_most,
-    view::{END_ROOM, actions, arrive, button, emblem, glyph, label, title, web_address},
-    widgets::{Slider, group, pill, setting},
+    view::{
+        END_ROOM, actions, arrive, button, emblem, glyph, heading, icon_button, label, title,
+        web_address,
+    },
+    widgets::{Slider, bring_sought, group, page_scroll, pill, set_sought, setting},
 };
 use crate::{
     assets::icon,
     settings::{Loudness, OnClose, Output},
-    shape::{corner, px},
+    shape::{corner, px, title_font},
     theme::Theme,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Section {
     #[default]
-    Look,
+    Themes,
+    Style,
+    Layout,
     Sound,
-    Everyday,
+    Playing,
+    Music,
+    App,
     Keys,
-    Profile,
+    About,
 }
 
-const SECTIONS: [(&str, Section); 5] = [
-    ("Look", Section::Look),
-    ("Sound", Section::Sound),
-    ("Everyday", Section::Everyday),
-    ("Shortcuts", Section::Keys),
-    ("Profile", Section::Profile),
+impl Section {
+    const ALL: [Section; 9] = [
+        Section::Themes,
+        Section::Style,
+        Section::Layout,
+        Section::Sound,
+        Section::Playing,
+        Section::Music,
+        Section::App,
+        Section::Keys,
+        Section::About,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Section::Themes => "Themes",
+            Section::Style => "Colours and style",
+            Section::Layout => "Layout",
+            Section::Sound => "Sound",
+            Section::Playing => "Playing",
+            Section::Music => "Music and account",
+            Section::App => "Window and start",
+            Section::Keys => "Shortcuts",
+            Section::About => "About",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Section::Themes => icon::themes,
+            Section::Style => icon::drop,
+            Section::Layout => icon::card,
+            Section::Sound => icon::loudspeaker,
+            Section::Playing => icon::play,
+            Section::Music => icon::person,
+            Section::App => icon::computer,
+            Section::Keys => icon::keyboard,
+            Section::About => icon::about,
+        }
+    }
+
+    /// Whether a line goes above it in the list, where something else begins.
+    fn begins(self) -> bool {
+        matches!(self, Section::Sound | Section::App)
+    }
+}
+
+/// Every setting that can be looked for: what it is called on its page, other words for
+/// it, and where it is.
+const FINDER: [(&str, &str, Section); 66] = [
+    (
+        "Built differently",
+        "theme skin record tape stars",
+        Section::Themes,
+    ),
+    ("In the colours of the song", "theme skin", Section::Themes),
+    ("With colours of their own", "theme skin", Section::Themes),
+    ("Light", "theme skin white bright", Section::Themes),
+    ("Your looks", "save share copy paste theme", Section::Themes),
+    ("Accent", "colour color hue", Section::Style),
+    ("Exact colour", "hue rainbow", Section::Style),
+    ("Gradient", "spread second colour", Section::Style),
+    ("Dark or light", "mode theme night white", Section::Style),
+    ("Colours of the song", "cover blend", Section::Style),
+    ("Strength", "vivid grey saturation colour", Section::Style),
+    (
+        "Behind everything",
+        "background backdrop stars waves",
+        Section::Style,
+    ),
+    ("Glow", "brightness background light", Section::Style),
+    ("Panels", "glass solid transparent blur", Section::Style),
+    (
+        "How much the panels cover",
+        "tint glass opacity",
+        Section::Style,
+    ),
+    ("Blur", "frosted glass", Section::Style),
+    ("Round corners", "radius", Section::Style),
+    ("Line around panels", "border", Section::Style),
+    ("Shadow", "", Section::Style),
+    (
+        "Size of everything",
+        "zoom scale larger smaller text",
+        Section::Style,
+    ),
+    ("Font", "text letters type", Section::Style),
+    ("Font of titles", "text letters type", Section::Style),
+    ("Titles", "size text", Section::Style),
+    ("Colour of text", "ink", Section::Style),
+    ("Animations", "motion movement reduce off", Section::Style),
+    (
+        "Frames a second for the light",
+        "fps graphics speed",
+        Section::Style,
+    ),
+    (
+        "Keep the light moving without music",
+        "drift still animation",
+        Section::Style,
+    ),
+    ("Library", "names covers playlists list", Section::Layout),
+    ("Now playing card", "side left right hide", Section::Layout),
+    ("Size of the card", "wide large cover", Section::Layout),
+    (
+        "Cover on the card",
+        "record vinyl tape cassette photo",
+        Section::Layout,
+    ),
+    (
+        "Show what plays next on the card",
+        "up next queue",
+        Section::Layout,
+    ),
+    ("Space between panels", "gap", Section::Layout),
+    ("Place", "player floating top bottom", Section::Layout),
+    (
+        "Line of the song",
+        "progress wave seek bar",
+        Section::Layout,
+    ),
+    (
+        "Height of rows",
+        "compact slim dense list songs",
+        Section::Layout,
+    ),
+    ("Lines between songs", "rows list", Section::Layout),
+    ("Covers", "pictures rows list", Section::Layout),
+    ("Album", "column list", Section::Layout),
+    ("Day it was added", "date column list", Section::Layout),
+    (
+        "Quality now",
+        "lossless hifi flac bitrate 24-bit",
+        Section::Sound,
+    ),
+    (
+        "Streaming quality",
+        "lossless hifi flac bitrate 24-bit very high",
+        Section::Sound,
+    ),
+    ("Equaliser", "equalizer eq bass treble apo", Section::Sound),
+    ("Highest volume", "louder boost loud 100%", Section::Sound),
+    (
+        "Even out songs",
+        "loudness normalisation normalization",
+        Section::Sound,
+    ),
+    ("Volume step", "wheel keys", Section::Sound),
+    ("Output", "device headphones speakers", Section::Sound),
+    ("Use the output alone", "exclusive mixer", Section::Sound),
+    ("Sleep timer", "stop pause night", Section::Playing),
+    ("Play a song with", "double click", Section::Playing),
+    ("Skip explicit songs", "clean", Section::Playing),
+    ("Media keys", "keyboard headset", Section::Playing),
+    ("Never play", "block blocked artist", Section::Playing),
+    ("Your plan", "premium free account profile", Section::Music),
+    ("Your page", "profile picture name", Section::Music),
+    (
+        "Spotify",
+        "account log in sign out disconnect playlists",
+        Section::Music,
+    ),
+    (
+        "Signed in for playing",
+        "small player log out",
+        Section::Music,
+    ),
+    (
+        "Your folders",
+        "files local mp3 flac music pc",
+        Section::Music,
+    ),
+    (
+        "Who plays",
+        "player premium small app soloist",
+        Section::Music,
+    ),
+    (
+        "Open Kelpline from",
+        "start menu desktop autostart windows",
+        Section::App,
+    ),
+    ("Closing the window", "quit minimise minimize", Section::App),
+    ("Mini player", "small window on top", Section::App),
+    ("Welcome", "first steps again", Section::App),
+    ("Keyboard shortcuts", "keys", Section::Keys),
+    ("Version", "about uninstall remove", Section::About),
+    ("Terms and privacy", "data", Section::About),
 ];
+
+/// Whether every word that was typed is in the name of a setting or in its other words.
+fn fits(name: &str, others: &str, typed: &str) -> bool {
+    // Both ways of writing it are right.
+    let plain = |text: &str| text.to_lowercase().replace("colour", "color");
+    let all = plain(&format!("{name} {others}"));
+    let mut words = typed.split_whitespace().map(plain);
+    words.all(|word| all.contains(&word))
+}
+
+/// The list at the side, and how it is when there is little room.
+const LIST: f32 = 214.0;
+const LIST_SLIM: f32 = 52.0;
+/// The least the open page needs beside the whole list.
+const PAGE_FROM: f32 = 420.0;
+/// Wider than this, a setting's name is far from its control.
+const PAGE_MOST: f32 = 920.0;
+const EDGE: f32 = 20.0;
 
 static STEP: Slider = Slider {
     id: "step",
@@ -50,7 +258,7 @@ static STEP: Slider = Slider {
     show: |v| format!("{v}%"),
 };
 
-const KEYS: [(&str, &str); 22] = [
+const KEYS: [(&str, &str); 23] = [
     ("Space", "Play or pause"),
     ("Ctrl + Right", "Next song"),
     ("Ctrl + Left", "Previous song"),
@@ -64,6 +272,7 @@ const KEYS: [(&str, &str); 22] = [
     ("Ctrl + L", "Like the song that is playing"),
     ("Ctrl + F or Ctrl + K", "Search"),
     ("Ctrl + U", "Queue"),
+    ("Ctrl + J", "Lyrics"),
     ("Middle click", "Add a song, album or playlist to the queue"),
     ("Q", "Add the song chosen with Tab to the queue"),
     ("Ctrl + E", "Equaliser"),
@@ -77,18 +286,39 @@ const KEYS: [(&str, &str); 22] = [
 
 /// Who plays what comes from Spotify.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Who {
+pub(super) enum Who {
     Own,
     Small,
     App,
 }
 
 impl Shell {
-    fn who(&self) -> Who {
+    pub(super) fn who(&self) -> Who {
         match (self.settings.through_app, self.settings.small_player) {
             (true, _) => Who::App,
             (_, true) => Who::Small,
             _ => Who::Own,
+        }
+    }
+
+    /// Whether the player for lossless is set up and in use.
+    fn has_lossless(&self) -> bool {
+        self.who() == Who::Own && self.settings.soloist.is_some()
+    }
+
+    /// The setting itself, or the one that brings it if it isn't shown just now.
+    fn there_now(&self, name: &'static str) -> &'static str {
+        match name {
+            "Exact colour" if self.settings.look.colours != crate::settings::Colours::Own => {
+                "Accent"
+            }
+            "Even out songs" | "Output" | "Use the output alone" | "Quality now"
+                if !self.has_lossless() =>
+            {
+                "Streaming quality"
+            }
+            "Highest volume" if !self.can_shape() => "Equaliser",
+            name => name,
         }
     }
 
@@ -101,10 +331,14 @@ impl Shell {
 
     pub(super) fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
+        self.sought = None;
+        page_scroll().set_offset(point(gpui::px(0.0), gpui::px(0.0)));
+        self.seek_box.update(cx, |input, cx| input.set_text("", cx));
         self.section_turn += 1;
         if section == Section::Sound {
             // It may have been installed, or headphones plugged in, since.
             self.look_for_booster();
+            self.look_for_quality();
             self.find_outputs(cx);
         }
         if let Place::Options(open) = &mut self.place {
@@ -134,57 +368,221 @@ impl Shell {
         .detach();
     }
 
+    /// The settings that fit what was typed. Each leads to its page and stands out there.
+    fn found_settings(&self, typed: &str, t: Theme, cx: &Context<Self>) -> Vec<Div> {
+        let found = FINDER
+            .iter()
+            .filter(|(name, others, _)| fits(name, others, typed));
+        let rows: Vec<_> = found
+            .enumerate()
+            .map(|(i, (name, _, section))| {
+                let row = div()
+                    .id(("found-setting", i))
+                    .mx(px(-10.0))
+                    .px(px(10.0))
+                    .py(px(9.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(14.0))
+                    .rounded(corner(12.0))
+                    .child(glyph(section.icon(), 20.0, t.signal))
+                    .child(
+                        label(*name, t.text)
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::BOLD),
+                    )
+                    .child(label(section.name(), t.muted));
+                clickable(row, t).on_click(cx.listener(move |this, _, _, cx| {
+                    this.show_section(*section, cx);
+                    this.sought = Some(this.there_now(name));
+                    bring_sought();
+                }))
+            })
+            .collect();
+        let none = rows.is_empty().then(|| {
+            label(
+                "No setting is called that. Another word may find it.",
+                t.muted,
+            )
+            .py(px(8.0))
+        });
+        vec![group("Found", t).children(rows).children(none).pb(px(12.0))]
+    }
+
+    /// The pages of the settings, with the open one marked.
+    fn section_list(
+        &self,
+        open: Option<Section>,
+        whole: bool,
+        t: Theme,
+        cx: &Context<Self>,
+    ) -> Div {
+        let short = self.is_short();
+        let rows = Section::ALL.map(|section| {
+            let here = open == Some(section);
+            let row = div()
+                .id(("section", section as usize))
+                .h(px(if short { 32.0 } else { 38.0 }))
+                .px(px(12.0))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(12.0))
+                .rounded(corner(12.0))
+                .when(!whole, |row| row.px(px(0.0)).justify_center())
+                .when(here, |row| row.bg(t.wash(0.14)))
+                .child(glyph(
+                    section.icon(),
+                    20.0,
+                    if here { t.signal } else { t.muted },
+                ))
+                .map(|row| match whole {
+                    true => row.child(
+                        label(section.name(), t.text)
+                            .min_w_0()
+                            .truncate()
+                            .when(here, |name| name.font_weight(FontWeight::BOLD)),
+                    ),
+                    false => row.tooltip(tip(section.name(), t)),
+                });
+            let row = clickable(row, t)
+                .on_click(cx.listener(move |this, _, _, cx| this.show_section(section, cx)));
+            div()
+                .when(section.begins(), |d| {
+                    d.child(div().h(px(1.0)).my(px(6.0)).mx(px(8.0)).bg(t.rule))
+                })
+                .child(row)
+        });
+        let seek = whole.then(|| {
+            let filled = !self.seek_box.read(cx).is_empty();
+            div()
+                .h(px(36.0))
+                .mt(px(12.0))
+                .mb(px(10.0))
+                .px(px(10.0))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(9.0))
+                .rounded(corner(13.0))
+                .bg(t.well(0.28))
+                .border_1()
+                .border_color(t.rule)
+                .child(glyph(icon::search, 17.0, t.muted))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(15.0))
+                        .line_height(px(20.0))
+                        .child(self.seek_box.clone()),
+                )
+                .when(filled, |b| {
+                    b.child(
+                        icon_button("clear-seek", icon::close, "Clear", t)
+                            .size(px(26.0))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.seek_box.update(cx, |input, cx| input.set_text("", cx));
+                            })),
+                    )
+                })
+        });
+        div()
+            .w(px(if whole { LIST } else { LIST_SLIM }))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .when(whole, |list| {
+                list.child(
+                    div()
+                        .pl(px(6.0))
+                        .font_family(title_font())
+                        .text_size(px(26.0))
+                        .line_height(px(32.0))
+                        .font_weight(FontWeight::EXTRA_BOLD)
+                        .child("Settings"),
+                )
+            })
+            .children(seek)
+            .child(
+                div()
+                    .id("sections")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .children(rows),
+            )
+    }
+
     pub(super) fn options_page(
         &self,
         section: Section,
         t: Theme,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let tabs = div()
-            .flex()
-            .flex_wrap()
-            .gap(px(6.0))
-            .mt(px(10.0))
-            .mb(px(20.0))
-            .children(SECTIONS.map(|(name, to)| {
-                pill(("section", to as usize), name, to == section, t)
-                    .h(px(38.0))
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_section(to, cx)))
-            }));
+        let whole = self.page_width >= LIST + PAGE_FROM + 3.0 * EDGE;
+        let list = if whole { LIST } else { LIST_SLIM };
+        let wide = (self.page_width - list - 3.0 * EDGE).min(PAGE_MOST);
+        let typed = self.seek_box.read(cx).text().trim().to_owned();
+        let seeking = whole && !typed.is_empty();
+        set_sought(self.sought);
         let groups = match section {
-            Section::Look => self.look_options(t, cx),
+            _ if seeking => self.found_settings(&typed, t, cx),
+            Section::Themes => self.theme_options(wide, t, cx),
+            Section::Style => self.style_options(t, cx),
+            Section::Layout => self.layout_options(t, cx),
             Section::Sound => self.sound_options(t, cx),
-            Section::Everyday => self.everyday_options(t, cx),
+            Section::Playing => self.playing_options(t, cx),
+            Section::Music => self.music_options(t, cx),
+            Section::App => self.app_options(t, cx),
             Section::Keys => vec![key_list(t)],
-            Section::Profile => self.profile_options(t, cx),
+            Section::About => self.about_options(t, cx),
         };
+        set_sought(None);
         // Each group comes in just after the one above it.
         let turn = self.section_turn;
-        let body = groups
-            .into_iter()
-            .enumerate()
-            .map(|(i, group)| arrive(group, format!("section {turn} {i}"), i));
+        let body = groups.into_iter().enumerate().map(|(i, group)| {
+            let key = match seeking {
+                true => "seeking".to_owned(),
+                false => format!("section {turn} {i}"),
+            };
+            arrive(group, key, i)
+        });
+        let name = if seeking { "Search" } else { section.name() };
+        let open = (!seeking).then_some(section);
         div()
-            .id(("options", section as usize))
             .size_full()
-            .overflow_y_scroll()
-            .px(px(24.0))
-            .pt(px(24.0))
-            .pb(px(END_ROOM))
+            .flex()
+            .gap(px(EDGE))
+            .pl(px(EDGE))
+            .pt(px(EDGE))
+            .child(self.section_list(open, whole, t, cx).pb(px(8.0)))
             .child(
-                // Wider than this, a setting's name is far from its control.
                 div()
-                    .max_w(px(1100.0))
-                    .child(title("Settings"))
-                    .child(tabs)
-                    .children(body),
+                    .id(("options", section as usize))
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&page_scroll())
+                    .pr(px(EDGE))
+                    .pb(px(END_ROOM))
+                    .child(
+                        div()
+                            .max_w(px(PAGE_MOST))
+                            .child(heading(name, t).pl(px(2.0)).mb(px(12.0)).h(px(32.0)))
+                            .children(body),
+                    ),
             )
             .into_any_element()
     }
 
     fn sound_options(&self, t: Theme, cx: &Context<Self>) -> Vec<Div> {
         let sound = &self.settings.sound;
-        let has_booster = self.booster.is_some();
+        let can_shape = self.can_shape();
         let mut outputs = vec![(SharedString::from("Whatever Windows uses"), None)];
         outputs.extend(
             self.outputs
@@ -199,6 +597,8 @@ impl Shell {
             outputs.push((name.into(), Some(chosen.clone())));
         }
 
+        // The other players have no such settings.
+        let own = self.has_lossless();
         let mut louder = group("Louder and equaliser", t).child(setting(
             "Equaliser",
             "Bass boost and other ready-made sounds. It is in the player as well.",
@@ -211,7 +611,7 @@ impl Shell {
             ),
             t,
         ));
-        louder = match has_booster {
+        louder = match can_shape {
             true => louder
                 .child(setting(
                     "Highest volume",
@@ -234,14 +634,20 @@ impl Shell {
                 ))
                 .child(
                     label(
-                        "Windows does this for the whole sound output, so other programs get louder too. Kelpline switches it off when the music stops or you close the app.",
+                        match self.on_files {
+                            true => "Kelpline does this itself for your own files. Other programs stay as they are.",
+                            false => "Windows does this for the whole sound output, so other programs get louder too. Kelpline switches it off when the music stops or you close the app.",
+                        },
                         t.muted,
                     )
                     .pb(px(12.0)),
                 ),
             false => louder.child(
                 label(
-                    "Spotify's player stops at 100%. The Loud setting above is the loudest it gets by itself; the equaliser shows how to go further.",
+                    match own {
+                        true => "Spotify's player stops at 100%. The Loud setting below is the loudest it gets by itself; the equaliser shows how to go further.",
+                        false => "Spotify's player stops at 100%. The equaliser shows how to go further.",
+                    },
                     t.muted,
                 )
                 .pb(px(12.0)),
@@ -249,8 +655,10 @@ impl Shell {
         };
 
         vec![
+            self.quality_group(t, cx),
+            louder,
                 group("Loudness", t)
-                    .child(setting(
+                    .when(own, |group| group.child(setting(
                         "Even out songs",
                         "Loud and Off are both louder than Spotify's own setting, which is Normal. Changing this restarts the player for a moment.",
                         self.choice(
@@ -267,15 +675,14 @@ impl Shell {
                             cx,
                         ),
                         t,
-                    ))
+                    )))
                     .child(setting(
                         "Volume step",
                         "For each key press or turn of the wheel.",
                         self.slider_row(&STEP, t, cx),
                         t,
                     )),
-            louder,
-                group("Output", t)
+                div().when(own, |page| page.child(group("Output", t)
                     .children(outputs.into_iter().enumerate().map(|(i, (name, output))| {
                         let chosen = sound.output == output;
                         let row = div()
@@ -305,7 +712,7 @@ impl Shell {
                             cx,
                         ),
                         t,
-                    )),
+                    )))),
         ]
     }
 
@@ -370,7 +777,7 @@ impl Shell {
         div().flex().flex_wrap().gap(px(6.0)).children(pills)
     }
 
-    fn everyday_options(&self, t: Theme, cx: &Context<Self>) -> Vec<Div> {
+    fn playing_options(&self, t: Theme, cx: &Context<Self>) -> Vec<Div> {
         let habits = &self.settings.habits;
         let sleeping: SharedString = match &self.sleep {
             None => "Pauses the music by itself.".into(),
@@ -472,8 +879,44 @@ impl Shell {
                             cx,
                         ),
                         t,
+                    ))
+                    .child(setting(
+                        "Media keys",
+                        "Play, pause and skip from your keyboard or headset in any program.",
+                        self.switch(
+                            "media-keys",
+                            habits.media_keys,
+                            |s, v| s.habits.media_keys = v,
+                            t,
+                            cx,
+                        ),
+                        t,
                     )),
-                group("Window and keys", t)
+                group("Never play", t)
+                    .child(
+                        label(
+                            "Songs and artists you block are skipped. To block one, click a song with the right mouse button.",
+                            t.muted,
+                        )
+                        .pb(px(12.0)),
+                    )
+                    .children(blocked),
+        ]
+    }
+
+    fn app_options(&self, t: Theme, cx: &Context<Self>) -> Vec<Div> {
+        let habits = &self.settings.habits;
+        vec![
+            group("Start", t)
+                .child(setting(
+                    "Open Kelpline from",
+                    match self.installed {
+                        true => "With Windows opens it minimised when you turn on the PC. To remove Kelpline, use Apps in Windows' settings.",
+                        false => "It runs from the file you opened. Choose one, and Kelpline is copied to your programs folder.",
+                    },
+                    self.spot_pills(true, t, cx),
+                    t,
+                ))
                 .child(setting(
                     "Welcome",
                     "The first steps again: look, layout and where your music is.",
@@ -485,16 +928,8 @@ impl Shell {
                         cx.listener(|this, _, _, cx| this.welcome(cx)),
                     ),
                     t,
-                ))
-                .child(setting(
-                    "Open Kelpline from",
-                    match self.installed {
-                        true => "With Windows opens it minimised when you turn on the PC. To remove Kelpline, use Apps in Windows' settings.",
-                        false => "It runs from the file you opened. Choose one, and Kelpline is copied to your programs folder.",
-                    },
-                    self.spot_pills(true, t, cx),
-                    t,
-                ))
+                )),
+            group("Window", t)
                     .child(setting(
                         "Closing the window",
                         "Minimise keeps the music on. Ctrl+Q always quits.",
@@ -503,18 +938,6 @@ impl Shell {
                             &[("Quits", OnClose::Quit), ("Minimises", OnClose::Minimise)],
                             habits.on_close,
                             |s, v| s.habits.on_close = v,
-                            t,
-                            cx,
-                        ),
-                        t,
-                    ))
-                    .child(setting(
-                        "Media keys",
-                        "Play, pause and skip from your keyboard or headset in any program.",
-                        self.switch(
-                            "media-keys",
-                            habits.media_keys,
-                            |s, v| s.habits.media_keys = v,
                             t,
                             cx,
                         ),
@@ -532,35 +955,63 @@ impl Shell {
                         ),
                         t,
                     )),
-                group("Never play", t)
-                    .child(
-                        label(
-                            "Songs and artists you block are skipped. To block one, click a song with the right mouse button.",
-                            t.muted,
-                        )
-                        .pb(px(12.0)),
+        ]
+    }
+
+    fn about_options(&self, t: Theme, cx: &Context<Self>) -> Vec<Div> {
+        vec![
+            group("Kelpline", t)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(18.0))
+                        .py(px(10.0))
+                        .child(emblem(64.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    label(concat!("Version ", env!("CARGO_PKG_VERSION")), t.text)
+                                        .font_weight(FontWeight::BOLD),
+                                )
+                                .child(label(
+                                    "Music, names and covers come from Spotify. Kelpline is not made or approved by Spotify.",
+                                    t.muted,
+                                )),
+                        ),
+                )
+                .child(
+                    label(
+                        "To remove Kelpline, use Apps in Windows' settings. Its settings and sign-in go with it.",
+                        t.muted,
                     )
-                    .children(blocked),
+                    .pb(px(12.0)),
+                ),
+            group("What others made", t).child(
+                label(
+                    "Soloist, the player for lossless, is Spotify's. Equalizer APO, which changes the sound of Windows, is by Jonas Dahlinger and free under the GPL 2. Both are programs of their own, and are only here if you set them up.",
+                    t.muted,
+                )
+                .pb(px(12.0)),
+            ),
+            group("Terms and privacy", t).child(self.terms(t, cx).mt(px(0.0)).pb(px(12.0))),
         ]
     }
 
     /// What is known about the user's plan, in a word and in a sentence. Spotify
     /// doesn't tell apps, but its player only works with Premium.
     pub(super) fn plan(&self) -> (&'static str, &'static str) {
-        if self.is_borrowed() {
-            (
-                "Connected to Spotify",
-                "Spotify doesn't tell apps which plan you have. Its own page does.",
-            )
-        } else if self.settings.linked || self.now.logged_in {
+        if !self.is_borrowed() && (self.settings.linked || self.now.logged_in) {
             (
                 "Spotify Premium",
-                "Kelpline's player only works with Premium, and it is linked to your account.",
+                "The player for lossless only works with Premium, and it is linked to your account.",
             )
         } else {
             (
                 "Connected to Spotify",
-                "Your plan shows here once the player is linked, because that needs Premium.",
+                "Spotify doesn't tell apps which plan you have. Its own page does.",
             )
         }
     }
@@ -618,7 +1069,7 @@ impl Shell {
                     "Your plan",
                     why,
                     button("plan", "See it on Spotify", false, t, |_, _, cx| {
-                        cx.open_url(PLAN_URL)
+                        crate::outside::open(PLAN_URL, cx)
                     }),
                     t,
                 ))
@@ -634,7 +1085,7 @@ impl Shell {
                         "Your page",
                         "Your picture and name come from there, and are changed there.",
                         button("your-page", "Open it on Spotify", false, t, {
-                            move |_, _, cx| cx.open_url(&address)
+                            move |_, _, cx| crate::outside::open(&address, cx)
                         }),
                         t,
                     )
@@ -695,7 +1146,7 @@ impl Shell {
             .children(folders)
     }
 
-    fn profile_options(&self, t: Theme, cx: &Context<Self>) -> Vec<Div> {
+    fn music_options(&self, t: Theme, cx: &Context<Self>) -> Vec<Div> {
         let connected = self.has_account();
         let player: SharedString = match (&self.link, self.now.logged_in) {
             (Link::On { .. }, true) if self.settings.small_player => {
@@ -709,7 +1160,10 @@ impl Shell {
             }
             _ => self.status(),
         };
+        // Its own player is only there for those who set up lossless.
         let has_player = self.settings.soloist.is_some();
+        let own = has_player && self.who() == Who::Own;
+        let missing = !has_player && self.who() == Who::Own;
         vec![
             self.profile_group(t),
             group("Spotify", t).child(setting(
@@ -723,7 +1177,7 @@ impl Shell {
                 if connected {
                     "Disconnecting removes the sign-in from this PC. You can connect again with one press."
                 } else if self.has_open() {
-                    "Your liked songs, playlists and history are kept on this PC. Kelpline needs no code or key for that."
+                    "Your liked songs, playlists and history are kept on this PC. With Premium, those of your Spotify account can be here too."
                 } else {
                     "Go back to connect your account."
                 },
@@ -737,13 +1191,13 @@ impl Shell {
                             cx.listener(|this, _, _, cx| this.disconnect(cx)),
                         ))
                     })
-                    .when(self.misses_account(), |d| {
+                    .when(self.has_open(), |d| {
                         d.child(button(
                             "connect",
-                            "Connect again",
-                            true,
+                            "Bring my playlists",
+                            self.misses_account(),
                             t,
-                            cx.listener(|this, _, _, cx| this.connect_again(cx)),
+                            cx.listener(|this, _, _, cx| this.bring_playlists(cx)),
                         ))
                     }),
                 t,
@@ -752,13 +1206,18 @@ impl Shell {
             group("Player", t)
                 .child(setting(
                     "Who plays",
-                    "Kelpline's own player needs Premium and uses the least memory. Spotify's small player and its app also play for Free accounts, with ads.",
+                    match has_player {
+                        true => "The player for lossless needs Premium. Spotify's small player and its app also play for Free accounts, with ads.",
+                        false => "The small player is built into Kelpline. Spotify's app is a program of its own, which Kelpline then shows and controls.",
+                    },
                     div()
                         .flex()
                         .flex_wrap()
                         .gap(px(4.0))
                         .children(
-                            [(Who::Own, "Kelpline"), (Who::Small, "Small player"), (Who::App, "Spotify's app")]
+                            [(Who::Small, "Small player"), (Who::App, "Spotify's app"), (Who::Own, "Lossless player")]
+                                .into_iter()
+                                .take(if has_player { 3 } else { 2 })
                                 .map(|(who, name)| {
                                     let chosen = self.who() == who;
                                     pill(("who-plays", who as usize), name, chosen, t).on_click(
@@ -791,7 +1250,7 @@ impl Shell {
                             ),
                             false => button(
                                 "sign-in-site",
-                                "Sign in",
+                                "Log in with Spotify",
                                 true,
                                 t,
                                 cx.listener(|this, _, _, cx| this.sign_in_small(cx)),
@@ -802,7 +1261,8 @@ impl Shell {
                 })
                 .child(setting(
                     match self.who() {
-                        Who::Own => "Kelpline's player",
+                        Who::Own if missing => "Nothing plays yet",
+                        Who::Own => "The player for lossless",
                         Who::Small => "Spotify's small player",
                         Who::App => "Spotify's app",
                     },
@@ -813,84 +1273,58 @@ impl Shell {
                         .gap(px(8.0))
                         .when(self.needs_link(), |row| {
                             row.child(button("app", "Open Spotify", true, t, |_, _, cx| {
-                                cx.open_url(SPOTIFY_APP)
+                                crate::outside::open(SPOTIFY_APP, cx)
                             }))
                         })
-                        .when(!self.fetching, |row| {
-                            let name = match has_player {
-                                true => "Get it again",
-                                false => "Set up the player",
-                            };
+                        .when(missing && !self.fetching, |row| {
+                            row.child(button(
+                                "log-in",
+                                "Log in with Spotify",
+                                true,
+                                t,
+                                cx.listener(|this, _, _, cx| this.log_in(cx)),
+                            ))
+                        })
+                        .when(own && !self.fetching, |row| {
                             row.child(button(
                                 "fetch-again",
-                                name,
-                                !has_player,
+                                "Get it again",
+                                false,
                                 t,
                                 cx.listener(|this, _, _, cx| this.fetch_player(cx)),
                             ))
                         }),
                     t,
                 ))
-                .child(setting(
-                    "Its key",
-                    "Open your app's page, go to Soloist API Key and copy it. Kelpline hands it to the player and doesn't keep it.",
-                    div()
-                        .flex()
-                        .gap(px(8.0))
-                        .child(button("key-page", "Open the page", false, t, |_, _, cx| {
-                            cx.open_url(DASHBOARD_URL)
-                        }))
-                        .child(button(
-                            "paste-key",
-                            "Paste its key",
-                            false,
-                            t,
-                            cx.listener(|this, _, _, cx| this.paste_key(cx)),
-                        )),
-                    t,
-                ))
-                .child(
-                    label(
-                        "Spotify makes the player, which is called Soloist, and gives each version 90 days. Kelpline keeps it in its own folder and gets the newer one by itself.",
-                        t.muted,
-                    )
-                    .pb(px(12.0)),
-                )
-                .child(
-                    actions()
-                        .pt(px(0.0))
-                        .pb(px(12.0))
-                        .child(button(
-                            "choose-soloist-again",
-                            "Use a copy I have",
-                            false,
-                            t,
-                            cx.listener(|this, _, _, cx| this.choose_player(cx)),
-                        ))
-                        .child(button("soloist-site", "About Soloist", false, t, |_, _, cx| {
-                            cx.open_url(SOLOIST_URL)
-                        })),
-                ),
-            group("About", t).child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(18.0))
-                    .py(px(8.0))
-                    .child(emblem(56.0))
-                    .child(
-                        label(
-                            concat!(
-                                "Kelpline ",
-                                env!("CARGO_PKG_VERSION"),
-                                ". Music, names and covers come from Spotify. Kelpline is not made or approved by Spotify."
-                            ),
-                            t.muted,
+                .when(own, |group| {
+                    group
+                        .child(
+                            label(
+                                "Spotify makes this player, which is called Soloist, and gives each version 90 days. Kelpline keeps it in its own folder and gets the newer one by itself.",
+                                t.muted,
+                            )
+                            .pb(px(12.0)),
                         )
-                        .flex_1()
-                        .min_w_0(),
-                    ),
-            ),
+                        .child(
+                            actions()
+                                .pt(px(0.0))
+                                .pb(px(12.0))
+                                .child(button(
+                                    "choose-soloist-again",
+                                    "Use a copy I have",
+                                    false,
+                                    t,
+                                    cx.listener(|this, _, _, cx| this.choose_player(cx)),
+                                ))
+                                .child(button(
+                                    "soloist-site",
+                                    "About Soloist",
+                                    false,
+                                    t,
+                                    |_, _, cx| crate::outside::open(SOLOIST_URL, cx),
+                                )),
+                        )
+                }),
         ]
     }
 }
@@ -945,6 +1379,44 @@ mod tests {
     use super::super::looks::SLIDERS;
     use super::{super::tuner::EQUALISER, *};
     use crate::settings::Settings;
+
+    /// A setting that has another name than the search knows would never stand out, and
+    /// one that is missing there would never be found.
+    #[test]
+    fn the_search_knows_every_setting_by_its_name() {
+        // The list itself is in this file as well, so its own part is left out.
+        let own = include_str!("options.rs");
+        let (before, after) = own.split_once("const FINDER").unwrap();
+        let (_, after) = after.split_once("\n];").unwrap();
+        let (after, _) = after.split_once("mod tests").unwrap();
+        let others = [include_str!("looks.rs"), include_str!("quality.rs")].concat();
+        let pages = [&others, before, after].concat();
+        for (name, ..) in FINDER {
+            assert!(pages.contains(&format!("\"{name}")), "{name}");
+        }
+        // `setting(` is followed by the name in the same or the next line.
+        let named = pages.split("setting(").skip(1).filter_map(|rest| {
+            let rest = rest.trim_start().strip_prefix('"')?;
+            rest.split_once('"').map(|(name, _)| name)
+        });
+        for name in named {
+            assert!(FINDER.iter().any(|(known, ..)| *known == name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_setting_is_found_by_other_words_for_it() {
+        let found = |typed: &str| -> Vec<&str> {
+            let all = FINDER
+                .iter()
+                .filter(|(name, others, _)| fits(name, others, typed));
+            all.map(|(name, ..)| *name).collect()
+        };
+        assert_eq!(found("vinyl"), ["Cover on the card"]);
+        assert!(found("EQ").contains(&"Equaliser"));
+        assert!(found("start menu") == ["Open Kelpline from"]);
+        assert!(found("no such thing").is_empty());
+    }
 
     #[test]
     fn every_slider_starts_inside_its_range() {

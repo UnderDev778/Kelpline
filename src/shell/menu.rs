@@ -2,8 +2,8 @@
 //! or a song's dots.
 
 use gpui::{
-    Anchor, AnyElement, ClipboardItem, Context, Pixels, Point, SharedString, anchored, deferred,
-    div, point, prelude::*,
+    Anchor, AnyElement, Context, Pixels, Point, SharedString, anchored, deferred, div, point,
+    prelude::*,
 };
 use kelp_spotify::{
     about::is_playable,
@@ -142,13 +142,24 @@ impl Shell {
 
     fn add_to_playlist(&mut self, playlist: Card, song: Track, cx: &mut Context<Self>) {
         let Some(client) = self.client() else { return };
+        let cover = (song.image.clone(), song.small.clone());
         cx.spawn(async move |this, cx| {
             let to = playlist.uri.clone();
             let answer = cx
                 .background_spawn(async move { client.add_to_playlist(&to, &[song.uri]) })
                 .await;
             this.update(cx, |this, cx| match answer {
-                Ok(()) => this.announce(format!("Added to {}.", playlist.name), cx),
+                Ok(()) => {
+                    // A list that had no cover has the one of its first song now.
+                    if let super::Account::Connected(connection) = &mut this.account {
+                        let mut lists = connection.playlists.items.iter_mut();
+                        let list = lists.find(|c| c.uri == playlist.uri && c.image.is_none());
+                        if let Some(card) = list {
+                            (card.image, card.small) = cover;
+                        }
+                    }
+                    this.announce(format!("Added to {}.", playlist.name), cx);
+                }
                 Err(e) => this.report(e, cx),
             })
             .ok();
@@ -273,7 +284,7 @@ impl Shell {
                 "Your page on Spotify",
                 t,
                 cx,
-                move |_, cx| cx.open_url(&address),
+                move |_, cx| crate::outside::open(&address, cx),
             ));
         }
         items.push(self.menu_item(
@@ -282,7 +293,7 @@ impl Shell {
             "Profile and plan",
             t,
             cx,
-            |this, cx| this.show_section(Section::Profile, cx),
+            |this, cx| this.show_section(Section::Music, cx),
         ));
         items.push(self.menu_item(
             "you-settings",
@@ -290,7 +301,7 @@ impl Shell {
             "Settings",
             t,
             cx,
-            |this, cx| this.show_section(Section::Look, cx),
+            |this, cx| this.show_section(Section::Themes, cx),
         ));
         items.push(divider(t));
         items.push(self.menu_item(
@@ -314,7 +325,7 @@ impl Shell {
                 t,
                 cx,
                 move |this, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+                    crate::outside::copy(link.clone(), cx);
                     this.announce("Link copied.", cx);
                 },
             ),
@@ -324,7 +335,7 @@ impl Shell {
                 "Open in Spotify",
                 t,
                 cx,
-                move |_, cx| cx.open_url(&address),
+                move |_, cx| crate::outside::open(&address, cx),
             ),
         ]
     }
@@ -398,7 +409,7 @@ impl Shell {
             for (id, name, address) in places {
                 if let Some(address) = address {
                     items.push(self.menu_item(id, icon::out, name, t, cx, move |_, cx| {
-                        cx.open_url(&address)
+                        crate::outside::open(&address, cx)
                     }));
                 }
             }
@@ -496,7 +507,7 @@ impl Shell {
                     "Lyrics on Genius",
                     t,
                     cx,
-                    move |_, cx| cx.open_url(&address),
+                    move |_, cx| crate::outside::open(&address, cx),
                 ));
             }
             items.push(self.menu_item(
@@ -511,24 +522,38 @@ impl Shell {
                 items.extend(self.link_items(address, t, cx));
             }
             items.push(divider(t));
+            let blocked = self.is_blocked(&uri);
             items.push(self.menu_item(
                 "menu-block",
                 icon::block,
-                "Never play this song",
+                match blocked {
+                    true => "Play this song again",
+                    false => "Never play this song",
+                },
                 t,
                 cx,
-                move |this, cx| this.block(uri.clone(), name.clone(), cx),
+                move |this, cx| match blocked {
+                    true => this.unblock(&uri, &name, cx),
+                    false => this.block(uri.clone(), name.clone(), cx),
+                },
             ));
             if let Some(artist) = song.artists.first().cloned()
                 && let Some(uri) = artist.uri.clone()
             {
+                let blocked = self.is_blocked(&uri);
                 items.push(self.menu_item(
                     "menu-block-artist",
                     icon::block,
-                    format!("Never play {}", artist.name),
+                    match blocked {
+                        true => format!("Play {} again", artist.name),
+                        false => format!("Never play {}", artist.name),
+                    },
                     t,
                     cx,
-                    move |this, cx| this.block(uri.clone(), artist.name.clone(), cx),
+                    move |this, cx| match blocked {
+                        true => this.unblock(&uri, &artist.name, cx),
+                        false => this.block(uri.clone(), artist.name.clone(), cx),
+                    },
                 ));
             }
         }

@@ -44,6 +44,7 @@ struct Player {
     playing: bool,
     position: u64,
     volume: u64,
+    lossless: bool,
 }
 
 impl Player {
@@ -93,7 +94,10 @@ impl Player {
                 "speed": if self.playing { 1.0 } else { 0.0 }
             },
             "volume": self.volume,
-            "audio_quality": {"tier": "lossless", "source_bit_depth": 24},
+            "audio_quality": match self.lossless {
+                true => json!({"tier": "lossless", "source_bit_depth": 24}),
+                false => json!({"tier": "high"}),
+            },
             "is_active": true,
             "options": {"shuffle": true, "repeat": "off"},
             "available_actions": {
@@ -152,6 +156,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut started = File::options().create(true).append(true).open(started)?;
         writeln!(started, "{}", options.join(" "))?;
     }
+    // Like Soloist, it streams in "High" until lossless is asked for in its folder.
+    let lossless = fs::read_to_string(dir.join("settings").join("prefs"))
+        .is_ok_and(|text| text.contains("audio.play_bitrate_non_metered_enumeration=5"));
     let mut log = File::create(dir.join("commands.log"))?;
     let listener = TcpListener::bind("127.0.0.1:0")?;
     fs::write(
@@ -169,6 +176,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         playing: true,
         position: 70_000,
         volume: 40,
+        lossless,
     };
     // Soloist starts out unlinked, with nothing to play.
     let mut linked = !as_soloist || linked_covers.is_some();

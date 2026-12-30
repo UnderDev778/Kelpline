@@ -213,7 +213,7 @@ fn halo(text: SharedString, lit: Vec<Lit>, color: Hsla, strength: f32) -> impl I
     )
 }
 
-fn between(from: Hsla, to: Hsla, part: f32) -> Hsla {
+pub(super) fn between(from: Hsla, to: Hsla, part: f32) -> Hsla {
     let (a, b) = (gpui::Rgba::from(from), gpui::Rgba::from(to));
     let mix = |a: f32, b: f32| a + (b - a) * part;
     gpui::Rgba {
@@ -582,7 +582,7 @@ impl Shell {
                     false,
                     t,
                     move |_, _, cx| {
-                        cx.open_url(&address);
+                        crate::outside::open(&address, cx);
                     },
                 )
             });
@@ -686,7 +686,9 @@ impl Shell {
                             .top(gpui::px(top))
                             .left_0()
                             .right_0()
-                            .px(px(18.0))
+                            .pl(px(18.0))
+                            // The setting for their time is in that corner.
+                            .pr(px(112.0))
                             .flex()
                             .flex_col()
                             .font_family(title_font())

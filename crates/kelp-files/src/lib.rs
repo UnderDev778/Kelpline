@@ -3,6 +3,7 @@
 //! so that lists and the player bar don't care where a song comes from.
 
 pub mod player;
+pub mod tone;
 
 use std::{
     collections::HashMap,

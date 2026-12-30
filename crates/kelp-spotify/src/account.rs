@@ -32,12 +32,15 @@ fn remembered_client() -> Result<keyring::Entry, AuthError> {
 
 /// Notes the user's app, so that they needn't find its client ID again.
 pub fn remember_app(id: &ClientId) -> Result<(), AuthError> {
+    // Checks leave what is really stored alone.
+    if cfg!(feature = "screen-check") {
+        return Ok(());
+    }
     Ok(remembered_client()?.set_password(id.as_str())?)
 }
 
 /// The app that was used last. It is no secret, and stays after disconnecting.
 pub fn known_app() -> Option<ClientId> {
-    // Checks leave what is really stored alone.
     if cfg!(feature = "screen-check") {
         return None;
     }
@@ -65,6 +68,17 @@ pub fn connect(
     timeout: Duration,
     cancel: &AtomicBool,
 ) -> Result<Connection, ConnectError> {
+    #[cfg(feature = "screen-check")]
+    if let Ok(base) = std::env::var("KELPLINE_CHECK_ACCOUNT") {
+        pending.wait_for_code(timeout, cancel)?;
+        let client = Client::screen_check(client_id, base);
+        let playlists = client.playlists()?;
+        return Ok(Connection {
+            client: Arc::new(Source::Account(Box::new(client))),
+            playlists,
+        });
+    }
+
     let session = pending.finish(timeout, cancel)?;
     // Loading first means a rejected account is never remembered.
     let refresh = session.refresh.clone();
@@ -122,4 +136,16 @@ pub fn restore() -> Result<Option<Connection>, ConnectError> {
 /// Removes the sign-in from this PC. Only the client ID of the user's app stays.
 pub fn disconnect(client_id: &ClientId) -> Result<(), AuthError> {
     TokenStore::new(client_id)?.clear()
+}
+
+/// Removes the sign-in and the client ID, for when Kelpline itself is removed.
+pub fn forget() -> Result<(), AuthError> {
+    let Some(client_id) = known_app() else {
+        return Ok(());
+    };
+    disconnect(&client_id)?;
+    match remembered_client()?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(AuthError::from(e)),
+    }
 }

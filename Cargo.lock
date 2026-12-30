@@ -2795,6 +2795,7 @@ dependencies = [
 name = "kelp-files"
 version = "0.1.0"
 dependencies = [
+ "kelp-loud",
  "kelp-spotify",
  "lofty",
  "rodio",
@@ -2810,6 +2811,7 @@ version = "0.1.0"
 name = "kelp-sound"
 version = "0.1.0"
 dependencies = [
+ "sha2 0.10.9",
  "wasapi",
  "windows-registry 0.101.0",
 ]
@@ -2843,7 +2845,7 @@ dependencies = [
 
 [[package]]
 name = "kelpline"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "embed-resource",

@@ -19,14 +19,17 @@ use super::{
     Backward, Equaliser, Escape, FocusSearch, Forward, GoBack, GoHome, Like, Louder, MiniPlayer,
     Mute, NextSong, OpenLyrics, OpenOptions, OpenQueue, PreviousSong, Quieter, Quit, Repeat, Shell,
     Shuffle, TogglePlay,
+    browse::Place,
     glide::{Glide, smooth_wheel},
+    lyrics::between,
+    scene::{self, outline, turn},
     view::{FLOAT, Layout, STRIP},
 };
 use crate::{
     palette::Palette,
     player::now_ms,
-    settings::{Frames, Movement, OnClose, Player, Spot},
-    shape::{font, px, shape},
+    settings::{Frames, Line, Movement, OnClose, Player, Spot},
+    shape::{corner as corner_of, font, make_room, px, shape},
     theme::Theme,
 };
 /// How fast each bar of the beat moves, and where it starts.
@@ -298,13 +301,24 @@ impl Stage {
             .now
             .progress(now_ms())
             .map_or(0.0, |(at, length)| (at / length).clamp(0.0, 1.0) as f32);
+        // The welcome covers all of it.
+        let hidden = shell.welcome.is_some();
         let line = shell.line_place.clone();
         let beats = shell.beat_places.clone();
+        let turns = shell.turns.clone();
+        let turning = shell.turns_shown.get() && !hidden;
+        let song = shell.now.item().map(|item| item.uri.clone());
         let page = shell.page_place.clone();
         let Motion { drift, pace, .. } = self.motion;
         canvas(
             |_, _, _| {},
             move |_, _, window, _| {
+                if hidden {
+                    return;
+                }
+                if turning {
+                    turn(window, turns.get(), t, drift, played);
+                }
                 // The beat scrolls out of the page like the rest of its row, and
                 // under a player that floats over it.
                 let mut bounds = page.get();
@@ -324,11 +338,19 @@ impl Stage {
                 });
                 let place = line.get();
                 let width = place.size.width * played;
-                let corner = point(place.left(), place.center().y - px(3.0));
-                let done = Bounds::new(corner, size(width, px(6.0)));
-                window.paint_quad(fill(done, t.flow(90.0)).corner_radii(px(3.0).min(width / 2.0)));
+                let (tall, side) = match shape().line {
+                    Line::Bar => (px(6.0), px(12.0)),
+                    Line::Thin => (px(2.0), px(8.0)),
+                    Line::Wave => {
+                        return bars(window, place, played, song.as_deref(), t);
+                    }
+                    Line::Blocks => return bars(window, place, played, None, t),
+                };
+                let corner = point(place.left(), place.center().y - tall / 2.0);
+                let done = Bounds::new(corner, size(width, tall));
+                let round = (tall / 2.0).min(width / 2.0);
+                window.paint_quad(fill(done, t.flow(90.0)).corner_radii(round));
                 if place.size.width > gpui::px(0.0) && played > 0.0 {
-                    let side = px(12.0);
                     let corner = point(
                         place.left() + width - side / 2.0,
                         place.center().y - side / 2.0,
@@ -343,6 +365,46 @@ impl Stage {
     }
 }
 
+/// The song's line as many small bars. With a song they have the heights that belong to
+/// it, and without one they are blocks of the same size.
+fn bars(
+    window: &mut Window,
+    place: Bounds<gpui::Pixels>,
+    played: f32,
+    song: Option<&str>,
+    t: Theme,
+) {
+    let blocks = song.is_none() && shape().line == Line::Blocks;
+    let (wide, apart, most) = match blocks {
+        true => (10.0, 3.0, 10.0),
+        false => (3.0, 2.0, 22.0),
+    };
+    let step = px(wide + apart);
+    let count = (place.size.width / step).floor() as usize;
+    let mut heights = outline(song.unwrap_or_default(), count);
+    for i in 0..count {
+        // Without a song it is a flat line of dots.
+        let part = match (blocks, song, heights.next()) {
+            (true, ..) => 1.0,
+            (_, Some(_), Some(part)) => part,
+            _ => 0.14,
+        };
+        let along = (i as f32 + 0.5) / count as f32;
+        let color = match along <= played {
+            true => between(t.second, t.signal, along / played.max(0.01)),
+            false => t.wash(0.2),
+        };
+        let tall = px((most * part).max(3.0));
+        let corner = point(
+            place.left() + step * i as f32,
+            place.center().y - tall / 2.0,
+        );
+        let bar = Bounds::new(corner, size(px(wide), tall));
+        let round = if blocks { corner_of(2.0) } else { px(1.5) };
+        window.paint_quad(fill(bar, color).corner_radii(round));
+    }
+}
+
 /// Where the wheel changes the volume instead of scrolling.
 fn shell_volume_place(shell: &Handle<Shell>, cx: &App) -> super::view::Measured {
     shell.read(cx).volume_place.clone()
@@ -352,6 +414,8 @@ impl Render for Stage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = Instant::now();
         let shell = self.shell.read(cx);
+        make_room(matches!(shell.place, Place::Options(_)));
+        let backdrop = shell.settings.look.backdrop;
         let (palette, fading) = shell.colours.at(now);
         let look = &shell.settings.look;
         let wanted = shell.now.is_playing() || look.always_drift;
@@ -385,16 +449,25 @@ impl Render for Stage {
         let root = div()
             .key_context("Kelpline")
             .track_focus(&self.focus)
-            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, _| {
-                if e.keystroke.key == "tab" {
-                    this.tabbing = true;
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                let held = e.keystroke.modifiers;
+                if e.keystroke.key != "tab" || held.control || held.alt {
+                    return;
                 }
+                this.tabbing = true;
+                match held.shift {
+                    true => window.focus_prev(cx),
+                    false => window.focus_next(cx),
+                }
+                cx.stop_propagation();
             }))
             .capture_any_mouse_down(
                 cx.listener(|this, _: &MouseDownEvent, _, _| this.tabbing = false),
             )
             .on_action(cx.listener(|this, _: &TogglePlay, window, cx| {
-                if this.tabbing && window.focused(cx).is_some() {
+                // Space presses what was chosen with Tab.
+                let chosen = window.focused(cx).is_some_and(|focus| focus != this.focus);
+                if this.tabbing && chosen {
                     return cx.propagate();
                 }
                 this.shell.update(cx, |shell, cx| shell.toggle_play(cx));
@@ -431,6 +504,7 @@ impl Render for Stage {
             .text_color(t.text)
             .font_family(font())
             .children(self.lights(palette, width, height))
+            .children(scene::backdrop(backdrop, palette, self.motion.drift))
             // Reused views drop their window buttons and drag areas, so those
             // belong here and in the strip at the top.
             .child(

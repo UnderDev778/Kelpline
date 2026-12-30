@@ -9,3 +9,6 @@
 .env
 # What was decided and looked up along the way.
 /notes
+# Other people's programs that the setup carries. See setup/third-party/README.md.
+/setup/third-party/*.exe
+/setup/third-party/*.zip

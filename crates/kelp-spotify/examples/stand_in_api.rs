@@ -537,6 +537,7 @@ fn serve(mut stream: TcpStream, port: u16, dir: &Path, log: &Mutex<File>) -> std
     let mut first = String::new();
     reader.read_line(&mut first)?;
     let mut length = 0;
+    let mut cookies = String::new();
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? <= 2 {
@@ -544,6 +545,9 @@ fn serve(mut stream: TcpStream, port: u16, dir: &Path, log: &Mutex<File>) -> std
         }
         if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
             length = v.trim().parse().unwrap_or(0);
+        }
+        if let Some(v) = line.strip_prefix("Cookie:") {
+            cookies = v.trim().to_owned();
         }
     }
     let mut sent = vec![0; length];
@@ -606,7 +610,26 @@ fn serve(mut stream: TcpStream, port: u16, dir: &Path, log: &Mutex<File>) -> std
         ("200 OK", "application/json", found.to_string().into_bytes())
     } else if url.path() == "/login" {
         // A page where someone signs in after a moment.
-        let page = "<!doctype html><title>Stand-in</title><body style='background:#234;color:#fff;font:20px sans-serif'>Stand-in for signing in<script>setTimeout(() => { document.cookie = 'someone=here;path=/'; location.href = '/'; }, 2500)</script>";
+        let to = match url.query() {
+            Some("to=dashboard") => "/dashboard",
+            _ => "/",
+        };
+        let page = format!(
+            "<!doctype html><title>Stand-in</title><body style='background:#234;color:#fff;font:20px sans-serif'>Stand-in for signing in<script>setTimeout(() => {{ document.cookie = 'someone=here;path=/'; location.href = '{to}'; }}, 2500)</script>"
+        );
+        ("200 OK", "text/html", page.into_bytes())
+    } else if url.path() == "/dashboard" || url.path() == "/dashboard/create" {
+        // Spotify's page for making an entry. It asks who someone is first, and then
+        // shows the list of their entries.
+        let page = match (cookies.contains("someone=here"), url.path()) {
+            (false, _) => "<!doctype html><script>location.href = '/login?to=dashboard'</script>",
+            (true, "/dashboard") => "<!doctype html><title>Stand-in</title>A list of entries",
+            (true, _) => include_str!("stand_in_dashboard.html"),
+        };
+        ("200 OK", "text/html", page.as_bytes().to_vec())
+    } else if url.path() == "/authorize" {
+        // Someone agrees after a moment, and the answer goes to where it was asked for.
+        let page = "<!doctype html><title>Stand-in</title><body style='background:#143;color:#fff;font:20px sans-serif'>Stand-in for agreeing<script>const asked = new URLSearchParams(location.search); setTimeout(() => { location.href = asked.get('redirect_uri') + '?code=made&state=' + asked.get('state'); }, 2500)</script>";
         ("200 OK", "text/html", page.as_bytes().to_vec())
     } else if method != "GET" {
         let refused = sent.contains("spotify:playlist:made3");

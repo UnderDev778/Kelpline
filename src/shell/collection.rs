@@ -346,6 +346,14 @@ fn length_of(ms: u64) -> String {
     }
 }
 
+/// Whose a list is. Some only say where they are.
+pub(super) fn made_by(detail: &str) -> String {
+    match detail.starts_with("On ") {
+        true => detail.to_owned(),
+        false => format!("By {detail}"),
+    }
+}
+
 impl Shell {
     pub(super) fn open_collection(&mut self, card: Card, cx: &mut Context<Self>) {
         let id = self.next_page_id();
@@ -632,7 +640,8 @@ impl Shell {
         if self.settings.small_player
             && let Place::Collection(open) = &self.place
         {
-            if is_playable(&open.card.uri) {
+            // Its own way through a list is always from the first song on.
+            if is_playable(&open.card.uri) && (!mixed || open.songs.is_empty()) {
                 let card = open.card.clone();
                 return self.play_small(&card, cx);
             }
@@ -687,7 +696,7 @@ impl Shell {
         } else if open.card.detail.is_empty() {
             div()
         } else {
-            div().child(SharedString::from(format!("By {}", open.card.detail)))
+            div().child(SharedString::from(made_by(&open.card.detail)))
         };
         let play_text = if open.is_album {
             "Play album"
@@ -697,11 +706,14 @@ impl Shell {
             "Play playlist"
         };
         let address = if open.is_liked() {
-            Some(LIKED_PAGE.to_owned())
+            // Without an account this is a list of its own, which Spotify doesn't have.
+            self.has_account().then(|| LIKED_PAGE.to_owned())
         } else {
             web_address(&open.card.uri)
         };
         let short = self.is_short();
+        // Spotify's small player shows its songs, and only goes through them in their order.
+        let unknown = self.settings.small_player && !open.loading && open.songs.is_empty();
         let find = div()
             .flex_1()
             .min_w(px(120.0))
@@ -732,20 +744,22 @@ impl Shell {
                 t,
                 cx.listener(|this, _, _, cx| this.play_page(false, cx)),
             ))
-            .child(button(
-                "play-mixed",
-                "Shuffle",
-                false,
-                t,
-                cx.listener(|this, _, _, cx| this.play_page(true, cx)),
-            ))
+            .when(!unknown, |row| {
+                row.child(button(
+                    "play-mixed",
+                    "Shuffle",
+                    false,
+                    t,
+                    cx.listener(|this, _, _, cx| this.play_page(true, cx)),
+                ))
+            })
             .child(
                 icon_button("queue-all", icon::enqueue, "Add all to the queue", t)
                     .on_click(cx.listener(|this, _, _, cx| this.queue_page_songs(cx))),
             )
             .children(address.map(|address| {
                 icon_button("open-all", icon::out, "Open in Spotify", t)
-                    .on_click(move |_, _, cx| cx.open_url(&address))
+                    .on_click(move |_, _, cx| crate::outside::open(&address, cx))
             }))
             .child(find);
         // In a low window the songs need the room more than the cover does.
@@ -759,7 +773,13 @@ impl Shell {
             } else if open.card.uri == FILES {
                 Self::badge(icon::files, side, t)
             } else {
-                self.card_art(&open.card, side, t)
+                match (&open.card.image, open.songs.first()) {
+                    // A list that was made here has the cover of its first song.
+                    (None, Some(first)) => {
+                        self.art(first.image.as_deref(), first.small.as_deref(), side, t)
+                    }
+                    _ => self.card_art(&open.card, side, t),
+                }
             })
             .child(
                 div()

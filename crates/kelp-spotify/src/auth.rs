@@ -203,7 +203,11 @@ impl PendingSignIn {
         )
     }
 
-    fn wait_for_code(&self, timeout: Duration, cancel: &AtomicBool) -> Result<String, AuthError> {
+    pub(crate) fn wait_for_code(
+        &self,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<String, AuthError> {
         let deadline = Instant::now() + timeout;
         loop {
             if cancel.load(Ordering::Relaxed) {
@@ -234,7 +238,10 @@ impl PendingSignIn {
         let target = read_target(&mut stream)?;
         let outcome = target.and_then(|t| read_callback(&t, &self.state));
         let (status, text) = match &outcome {
-            Some(Ok(_)) => ("200 OK", "Spotify is connected. You can close this tab."),
+            Some(Ok(_)) => (
+                "200 OK",
+                "Spotify is connected. You can go back to Kelpline.",
+            ),
             Some(Err(_)) => ("200 OK", "Spotify was not connected. Return to Kelpline."),
             None => ("404 Not Found", "Nothing here."),
         };

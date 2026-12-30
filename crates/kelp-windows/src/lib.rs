@@ -1,7 +1,10 @@
 //! What Kelpline asks of Windows itself.
 
+pub mod elevate;
 pub mod memory;
 pub mod official;
+pub mod running;
+pub mod selector;
 pub mod shortcut;
 pub mod volume;
 

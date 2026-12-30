@@ -1,12 +1,12 @@
 //! The controls that settings are changed with: sliders, choices and switches.
 //! Each works with the mouse, with Tab and with the arrow keys.
 
-use std::time::Duration;
+use std::{cell::Cell, time::Duration};
 
 use gpui::{
     Animation, AnimationExt, AnyElement, Context, Div, FontWeight, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString,
-    Stateful, canvas, div, ease_out_quint, prelude::*, relative,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollHandle,
+    SharedString, Stateful, canvas, div, ease_out_quint, prelude::*, relative,
 };
 
 use super::{
@@ -55,6 +55,58 @@ impl Slider {
     }
 }
 
+thread_local! {
+    static SOUGHT: Cell<Option<&'static str>> = const { Cell::new(None) };
+    /// How far the open page of the settings is scrolled.
+    static PAGE: ScrollHandle = ScrollHandle::new();
+    /// Whether it still has to be scrolled to what was looked for.
+    static BRING: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn page_scroll() -> ScrollHandle {
+    PAGE.with(ScrollHandle::clone)
+}
+
+/// Scrolls to the setting that stands out, once it is drawn.
+pub(super) fn bring_sought() {
+    BRING.set(true);
+}
+
+/// Lies on what stands out, and scrolls the page if that isn't in sight.
+fn bringer() -> impl IntoElement {
+    canvas(
+        |bounds, window, _| {
+            if !BRING.replace(false) {
+                return;
+            }
+            let page = page_scroll();
+            let view = page.bounds();
+            if bounds.top() < view.top() || bounds.bottom() > view.bottom() {
+                let mut offset = page.offset();
+                offset.y -= bounds.top() - view.top() - view.size.height * 0.3;
+                offset.y = offset.y.min(gpui::px(0.0));
+                page.set_offset(offset);
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
+/// Lets the setting or group with this name stand out in what is drawn from here on.
+pub(super) fn set_sought(name: Option<&'static str>) {
+    SOUGHT.set(name);
+}
+
+fn is_sought(name: &str) -> bool {
+    SOUGHT.get() == Some(name)
+}
+
+/// The space between the edge of a group and what is in it.
+pub(super) const INSET: f32 = 18.0;
+
 /// A setting's name and explanation, with its control on the right.
 pub(super) fn setting(
     name: impl Into<SharedString>,
@@ -62,9 +114,14 @@ pub(super) fn setting(
     control: impl IntoElement,
     t: Theme,
 ) -> Div {
-    let about: SharedString = about.into();
+    let (name, about): (SharedString, SharedString) = (name.into(), about.into());
+    let sought = is_sought(&name);
     div()
         .py(px(12.0))
+        .when(sought, |row| {
+            let row = row.mx(px(-10.0)).px(px(10.0)).rounded(corner(12.0));
+            row.relative().bg(t.signal.opacity(0.16)).child(bringer())
+        })
         .flex()
         .flex_wrap()
         .items_center()
@@ -79,7 +136,7 @@ pub(super) fn setting(
                         .text_size(px(16.0))
                         .line_height(px(22.0))
                         .font_weight(FontWeight::BOLD)
-                        .child(name.into()),
+                        .child(name),
                 )
                 .when(!about.is_empty(), |d| d.child(label(about, t.muted))),
         )
@@ -88,11 +145,18 @@ pub(super) fn setting(
 
 /// Settings that belong together, under one heading.
 pub(super) fn group(title: impl Into<SharedString>, t: Theme) -> Div {
+    let title: SharedString = title.into();
+    let sought = is_sought(&title);
     div()
-        .mb(px(18.0))
+        .mb(px(14.0))
+        .px(px(INSET))
         .pt(px(12.0))
-        .border_t_1()
-        .border_color(t.rule)
+        .pb(px(4.0))
+        .rounded(corner(18.0))
+        .border_1()
+        .border_color(if sought { t.signal } else { t.wash(0.07) })
+        .bg(t.wash(0.045))
+        .when(sought, |group| group.relative().child(bringer()))
         .child(heading(title, t).mb(px(4.0)))
 }
 

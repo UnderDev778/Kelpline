@@ -2,12 +2,23 @@
 
 "The owner" is the person who has Kelpline made and tries it with a real account.
 
-Updated 2026-12-26. The owner tried a test build of 0.3.0 that day and said that it works;
-which parts were tried isn't noted.
+Updated 2026-12-30, for 0.4.0. The owner tried a test build of 0.3.0 on 2026-12-26 and said that it works;
+which parts were tried isn't noted. Nothing that is new since 0.3.2 has been tried with the real
+Spotify yet.
 
 | Item | Status | Evidence |
 |---|---|---|
-| Layout, 25 themes, look settings | VERIFIED LOCALLY | Pictures of the themes in `design/shots`; `tools/settings-check.ps1` |
+| Layout, 33 themes, look settings | VERIFIED LOCALLY | `tools/settings-check.ps1`; every theme was looked at on the screen, some also at 720 x 520 and 1900 x 1000 |
+| Moving around with Tab, and pressing with Space and Enter | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 20`. It never worked up to 0.3.2, which nobody had noticed |
+| Settings with pages and a search | VERIFIED LOCALLY | `tools/settings-check.ps1`; a unit test fails if a setting can't be found by its name |
+| Records, tapes, backgrounds, the line, where the player is | VERIFIED LOCALLY | Looked at in the eight new themes. That nothing is drawn while the window is hidden is part of `tools/browse-check.ps1 -Parts 1` |
+| The setup, updating with it, uninstalling | VERIFIED LOCALLY | `tools/setup-check.ps1` under a name of its own (18 checks). A real update from 0.3.2 wasn't tried |
+| Uninstalling removes the settings, and songs that are only here are asked about | VERIFIED LOCALLY | `tools/setup-check.ps1`, `tools/settings-check.ps1 -Parts 9` |
+| Equalizer APO with one press | PARTLY VERIFIED | `tools/settings-check.ps1 -Parts 18` with a made-up installer. The real one needs an administrator and a restart, and wasn't run |
+| The equaliser for music files, without any setup | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 18`; unit tests in `kelp-files` measure each band |
+| "Log in with Spotify" as the one main button | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 11, 12` with a made-up player |
+| Filling in Spotify's form for playlists | IMPLEMENTED - UNVERIFIED | `tools/settings-check.ps1 -Parts 17` with a copy of the form that has the same names. Never tried on Spotify's page, which needs the owner to sign in |
+| Lossless: choosing it, and showing what really plays | PARTLY VERIFIED | `tools/settings-check.ps1 -Parts 19` with a made-up player. The owner's account keeps the choice at Spotify, so it has to be made once in Spotify's phone app. Not heard yet. Before, the made-up player always said "Lossless", whatever was set |
 | Profile picture, name, menu and page | VERIFIED WITH SPOTIFY | The owner's name and picture showed on 2026-12-26; `tools/settings-check.ps1 -Parts 7` |
 | Folding the library and closing the card smoothly | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 1` follows it step by step |
 | Colours from the playing cover | VERIFIED WITH SPOTIFY | Compared before and after on 50 covers from the owner's library: blue stays blue, grey stays grey, and skin no longer decides. Unit tests for contrast in every colour |
@@ -15,7 +26,7 @@ which parts were tried isn't noted.
 | Search with filters, playlist, album and artist pages, home | IMPLEMENTED - PARTLY VERIFIED | On-screen checks against `stand_in_api`; an earlier version showed the owner's playlists |
 | Sorting, finding in a list, making playlists, taking songs out | IMPLEMENTED - UNVERIFIED | `tools/browse-check.ps1` against `stand_in_api`; never tried on a real library |
 | Lists copied from YouTube and SoundCloud | IMPLEMENTED - PARTLY VERIFIED | Unit tests with the lines that one real page of each gave; no whole page brought in yet |
-| Setting up Soloist's key in the app | VERIFIED LOCALLY | `tools/settings-check.ps1` with a made-up key; the real Soloist took one in a throwaway folder |
+| Setting up Soloist's key in the app, which only lossless leads to now | VERIFIED LOCALLY | `tools/settings-check.ps1` with a made-up key; the real Soloist took one in a throwaway folder |
 | Playing on its own through Soloist | VERIFIED WITH SPOTIFY | On 2026-12-26 a real song played with Spotify's app closed: the sound output's level moved for 5 seconds without a gap, quality "High". After a restart Soloist signed in by itself |
 | Starting a song inside its playlist on the real player | VERIFIED WITH SPOTIFY | After a restart of the PC the owner's playlist went on with shuffle, and nothing was logged. Changing the loudness while a song plays, which once lost the playlist, has not been tried again |
 | The queue: rows, whole lists, its page | VERIFIED WITH SPOTIFY | A song added with the plus was next on the real player on 2026-12-26; whole lists only with `tools/browse-check.ps1 -Parts 3` |
@@ -39,7 +50,7 @@ which parts were tried isn't noted.
 | Equaliser changes while Equalizer APO reads its settings | VERIFIED LOCALLY | A unit test holds the file open as APO does. The owner saw the error before that; not seen since |
 | Music files: finding, tags, covers, playing, queue, resuming | VERIFIED LOCALLY | 11 unit tests without a sound; `tools/settings-check.ps1 -Parts 10` with made-up WAV files; MP3, FLAC, M4A (AAC and ALAC), OGG and WAV made with ffmpeg are read, play and can be jumped in. An MP3, a FLAC and an M4A reached the owner's sound card at the level asked for (`cargo run -p kelp-files --example play_file`); not listened to yet |
 | The welcome: look, layout, where the music is | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 10` |
-| "Set it all up for me": look, music, Spotify's small player, Start menu | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 11`, with and without Spotify's app, in folders of its own |
+| "Set it all up for me": look, music, Spotify's small player, Start menu | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 11`, with and without Spotify's app, in folders of its own. Closing it early brings the welcome back the next time |
 | Giving memory back | VERIFIED LOCALLY | `tools/memory-measure.ps1`, before and after |
 | The guided setup of Spotify | PARTLY VERIFIED | The first page and getting the player with stand-ins (`-Parts 6, 8`); nobody has gone through all of it on Spotify's page |
 | White in the colours of the song | VERIFIED LOCALLY | Unit tests with made-up covers |
@@ -50,10 +61,11 @@ which parts were tried isn't noted.
 | Extensions | Not started | - |
 | The project's page, guide, terms, privacy notes, automatic checks | IMPLEMENTED | - |
 
-Checks: 86 unit tests in the app, 11 in `kelp-files`, 52 in `kelp-spotify`, 9 in `kelp-sound`,
-10 in `kelp-windows`, 6 in `kelp-loud` and 5 in `kelp-embed`, Clippy with warnings denied,
-`tools/browse-check.ps1` (51 checks), `tools/settings-check.ps1` (117),
-`tools/click-check.ps1`, `tools/capture.ps1` and `tools/frame-measure.ps1`.
+Checks: 98 unit tests in the app, 18 in `kelp-files`, 66 in `kelp-spotify`, 12 in `kelp-sound`,
+14 in `kelp-windows`, 6 in `kelp-loud` and 8 in `kelp-embed`, Clippy with warnings denied,
+`tools/browse-check.ps1` (51 checks), `tools/settings-check.ps1` (169 in 20 parts),
+`tools/setup-check.ps1` (18), `tools/click-check.ps1` (6), `tools/capture.ps1` and
+`tools/frame-measure.ps1`.
 Their windows stay behind the user's own. Run them one at a time, and not while
 something is being built, because some of them watch the clock.
 

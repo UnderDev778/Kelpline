@@ -382,7 +382,10 @@ impl Shell {
             Top::Page(card, kind) => {
                 let detail = match card.detail.is_empty() {
                     true => (*kind).to_owned(),
-                    false => format!("{kind} by {}", card.detail),
+                    false => match card.detail.strip_prefix("On ") {
+                        Some(place) => format!("{kind} on {place}"),
+                        None => format!("{kind} by {}", card.detail),
+                    },
                 };
                 (
                     card.image.clone(),
@@ -490,7 +493,7 @@ impl Shell {
                 .gap(px(6.0))
                 .child(glyph(icon::out, 15.0, t.muted))
                 .tooltip(tip(format!("Search {name} in your browser"), t))
-                .on_click(move |_, _, cx| cx.open_url(&address))
+                .on_click(move |_, _, cx| crate::outside::open(&address, cx))
         });
         div()
             .pt(px(22.0))
@@ -542,7 +545,8 @@ impl Shell {
                     t,
                 ))
                 .child(glyph(icon::out, 18.0, t.muted));
-            let row = clickable(row, t).on_click(move |_, _, cx| cx.open_url(&address));
+            let row =
+                clickable(row, t).on_click(move |_, _, cx| crate::outside::open(&address, cx));
             div().child(heading_row(name, t)).child(row)
         });
         div().children(parts)

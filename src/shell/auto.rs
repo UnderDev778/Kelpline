@@ -3,7 +3,7 @@
 
 use std::{path::PathBuf, time::Duration};
 
-use gpui::{AnyElement, Context, Div, FontWeight, SharedString, div, prelude::*};
+use gpui::{AnyElement, Context, Div, SharedString, div, prelude::*};
 
 use super::{
     Shell,
@@ -102,8 +102,16 @@ impl Shell {
             cx.background_executor().timer(PACE).await;
             this.update(cx, |this, cx| this.take_spotify(cx)).ok()?;
             cx.background_executor().timer(PACE).await;
-            let wanted = this.read_with(cx, |this, _| this.spots).ok()?;
-            let menu = cx.background_spawn(async move { install::install(wanted) });
+            let (wanted, there) = this
+                .read_with(cx, |this, _| (this.spots, this.installed))
+                .ok()?;
+            // Whoever wants it nowhere keeps the file that they opened, and nothing else.
+            let menu = cx.background_spawn(async move {
+                match wanted.any() || there {
+                    true => install::install(wanted),
+                    false => Ok(()),
+                }
+            });
             let menu = menu.await;
             this.update(cx, |this, cx| {
                 this.installed = menu.is_ok() && wanted.any();
@@ -161,7 +169,7 @@ impl Shell {
             self.use_small(cx);
         }
         self.step_done(
-            "Ready. You sign in once, and a Free account is enough.",
+            "Ready. You log in once, and a Free account is enough.",
             true,
             cx,
         );
@@ -229,30 +237,44 @@ impl Shell {
     }
 
     fn auto_end(&self, plays: bool, t: Theme, cx: &Context<Self>) -> AnyElement {
-        // With music of their own, people can listen at once and sign in later.
-        let signs_in = self.settings.small_player && self.settings.music.is_empty();
-        let go = cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
+        let logs_in = self.settings.small_player && !self.settings.signed_in;
+        let has_files = !self.settings.music.is_empty();
+        let listen = cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
             this.auto = None;
             if !plays {
                 this.welcome = Some(Step::Music);
                 return cx.notify();
             }
             this.end_welcome(cx);
-            if signs_in {
-                this.sign_in_small(cx);
-            } else if !this.settings.music.is_empty() {
+            if !this.settings.music.is_empty() {
                 this.open(all_files(), cx);
             } else {
                 this.go_home(cx);
             }
         });
-        let name = match (plays, signs_in) {
-            (true, true) => "Sign in to Spotify",
-            (true, false) => "Start listening",
-            (false, _) => "Choose",
+        let log_in = button(
+            "auto-log-in",
+            "Log in with Spotify",
+            true,
+            t,
+            cx.listener(|this, _, _, cx| {
+                this.auto = None;
+                this.end_welcome(cx);
+                this.log_in(cx);
+            }),
+        );
+        let name = match (plays, logs_in, has_files) {
+            (false, _, _) => "Choose",
+            // With music of their own, people can listen at once and log in later.
+            (true, true, true) => "Play my own music",
+            (true, true, false) => "Later",
+            (true, false, _) => "Start listening",
         };
-        button("auto-end", name, true, t, go)
-            .font_weight(FontWeight::BOLD)
+        div()
+            .flex()
+            .gap(px(12.0))
+            .children(logs_in.then_some(log_in))
+            .child(button("auto-end", name, !logs_in, t, listen))
             .into_any_element()
     }
 }

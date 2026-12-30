@@ -44,7 +44,7 @@ public static class KelpClick {
 '@
 $data = "$WorkDir\soloist\data"
 New-Item -ItemType Directory -Force $data, "$WorkDir\Kelpline" | Out-Null
-[IO.File]::WriteAllText("$WorkDir\Kelpline\settings.json", '{"soloist":"C:\\none\\soloist.exe"}')
+[IO.File]::WriteAllText("$WorkDir\Kelpline\settings.json", '{"welcomed":true,"soloist":"C:\\none\\soloist.exe"}')
 $real = $env:LOCALAPPDATA
 $server = Start-Process -FilePath $StandIn -ArgumentList "`"$data`"" -PassThru -WindowStyle Hidden
 Start-Sleep -Milliseconds 600
@@ -78,7 +78,7 @@ try {
 
     # A player that Kelpline started itself has to stop with it.
     Remove-Item "$data\ws.port" -ErrorAction SilentlyContinue
-    [IO.File]::WriteAllText("$WorkDir\Kelpline\settings.json", (@{ soloist = $StandIn } | ConvertTo-Json))
+    [IO.File]::WriteAllText("$WorkDir\Kelpline\settings.json", (@{ soloist = $StandIn; welcomed = $true } | ConvertTo-Json))
     $app = Start-Process -FilePath $Exe -ArgumentList '--size', '1280x720' -PassThru
     [void]$app.Handle
     $deadline = (Get-Date).AddSeconds(10)

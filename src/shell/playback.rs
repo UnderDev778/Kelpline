@@ -3,12 +3,14 @@
 use std::time::{Duration, Instant};
 
 use gpui::{Context, SharedString, prelude::*};
+use kelp_files::tone::Tone;
 use kelp_sound::{Booster, Shaping, decibels};
 use kelp_spotify::{
     api::{ApiError, Start, Track, id_in},
     soloist::{
         client::Voice,
         protocol::{Command, Entity, Event, RepeatMode, Volume},
+        quality::Quality as Asked,
     },
 };
 use kelp_windows::official::BY_NAME;
@@ -17,7 +19,7 @@ use souvlaki::{MediaControlEvent, SeekDirection};
 use super::{Account, Link, Shell, view::title_of};
 use crate::{
     player::now_ms,
-    settings::{Blocked, Last, Loudness, Sound, jot},
+    settings::{Blocked, Last, Loudness, Quality, Sound, jot},
 };
 
 /// Gives up on a list in which nothing may be played.
@@ -43,6 +45,12 @@ pub(super) fn voice_of(sound: &Sound) -> Voice {
         }),
         output: sound.output.as_ref().map(|o| o.id.clone()),
         exclusive: sound.exclusive,
+        quality: sound.quality.map(|quality| match quality {
+            Quality::Spotifys => Asked::Spotifys,
+            Quality::High => Asked::High,
+            Quality::VeryHigh => Asked::VeryHigh,
+            Quality::Lossless => Asked::Lossless,
+        }),
         // It changes all the time, and is no reason to start Soloist again.
         volume: None,
     }
@@ -182,12 +190,19 @@ impl Shell {
         }
     }
 
-    /// Looks for Equalizer APO. The first time it is there, the volume line gets room
-    /// past 100%, but nothing gets louder until the user moves it.
+    /// Whether the sound of what is on can be shaped. Kelpline does that itself for
+    /// files. Spotify's sound is only within reach of Equalizer APO.
+    pub(super) fn can_shape(&self) -> bool {
+        self.on_files || self.booster.is_some()
+    }
+
+    /// Looks for Equalizer APO. The first time the sound can be shaped, the volume line
+    /// gets room past 100%, but nothing gets louder until the user moves it.
     pub(super) fn look_for_booster(&mut self) {
         self.booster = find_booster();
+        let can_shape = self.can_shape();
         let sound = &mut self.settings.sound;
-        if self.booster.is_some() && !sound.offered {
+        if can_shape && !sound.offered {
             sound.offered = true;
             sound.most = sound.most.max(200);
         }
@@ -195,9 +210,9 @@ impl Shell {
 
     /// How far the volume can go on this PC.
     pub(super) fn most(&self) -> u16 {
-        match self.booster {
-            Some(_) => self.settings.sound.most,
-            None => 100,
+        match self.can_shape() {
+            true => self.settings.sound.most,
+            false => 100,
         }
     }
 
@@ -264,6 +279,7 @@ impl Shell {
     /// Puts the boost and equaliser in place while music plays, and takes them
     /// away when it doesn't, because they change every program's sound.
     pub(super) fn shape_sound(&mut self, cx: &mut Context<Self>) {
+        self.shape_files();
         let Some(booster) = &self.booster else { return };
         let sound = &self.settings.sound;
         let boost = if self.now.volume() == Some(100) {
@@ -271,7 +287,8 @@ impl Shell {
         } else {
             100
         };
-        let shaping = if self.now.is_playing() && self.speakers.elsewhere.is_none() {
+        let here = !self.on_files && self.speakers.elsewhere.is_none();
+        let shaping = if self.now.is_playing() && here {
             Shaping {
                 decibels: decibels(boost),
                 bands: sound.equaliser.then_some(sound.bands),
@@ -303,6 +320,20 @@ impl Shell {
             this.update(cx, |this, cx| this.shape_sound(cx)).ok();
         })
         .detach();
+    }
+
+    /// The same for files, which only Kelpline itself plays.
+    pub(super) fn shape_files(&mut self) {
+        let sound = &self.settings.sound;
+        let full = self.now.volume() == Some(100);
+        let boost = sound.boost.min(sound.most);
+        self.files.shape(Tone {
+            decibels: if full { decibels(boost) } else { 0.0 },
+            bands: match sound.equaliser {
+                true => sound.bands,
+                false => Default::default(),
+            },
+        });
     }
 
     /// Never leaves other programs boosted after Kelpline has closed.
@@ -516,6 +547,16 @@ impl Shell {
         }
     }
 
+    pub(super) fn is_blocked(&self, uri: &str) -> bool {
+        self.settings.habits.blocked.iter().any(|b| b.uri == uri)
+    }
+
+    pub(super) fn unblock(&mut self, uri: &str, name: &str, cx: &mut Context<Self>) {
+        self.settings.habits.blocked.retain(|b| b.uri != uri);
+        self.save_soon(cx);
+        self.announce(format!("{name} is played again."), cx);
+    }
+
     /// Never plays this song or artist again, until it is unblocked in settings.
     pub(super) fn block(&mut self, uri: String, name: String, cx: &mut Context<Self>) {
         let blocked = &mut self.settings.habits.blocked;
@@ -665,8 +706,11 @@ mod tests {
     #[test]
     fn soloist_is_told_about_the_chosen_sound() {
         assert_eq!(voice_of(&Sound::default()).loudness, Some("normal"));
+        // Nothing is asked for until the user chooses something.
+        assert_eq!(voice_of(&Sound::default()).quality, None);
         let sound = Sound {
             loudness: Loudness::Off,
+            quality: Some(Quality::Lossless),
             output: Some(Output {
                 id: "id".into(),
                 name: "Speakers".into(),
@@ -678,5 +722,6 @@ mod tests {
             (voice.loudness, voice.output.as_deref()),
             (Some("off"), Some("id"))
         );
+        assert_eq!(voice.quality, Some(Asked::Lossless));
     }
 }

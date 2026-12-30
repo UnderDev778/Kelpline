@@ -15,7 +15,9 @@ mod menu;
 mod mini;
 mod options;
 mod playback;
+mod quality;
 mod queue;
+mod scene;
 mod scroll;
 mod search;
 mod small;
@@ -24,6 +26,7 @@ mod stage;
 mod terms;
 mod tuner;
 mod view;
+mod visit;
 mod welcome;
 mod widgets;
 
@@ -42,9 +45,10 @@ use std::{
 };
 
 use gpui::{
-    AnyWindowHandle, Bounds, ClipboardItem, Context, Entity as Handle, Focusable, ListAlignment,
-    ListState, PathPromptOptions, Pixels, RenderImage, SharedString, Window, prelude::*,
+    AnyWindowHandle, Bounds, Context, Entity as Handle, Focusable, ListAlignment, ListState,
+    PathPromptOptions, Pixels, RenderImage, SharedString, Window, prelude::*,
 };
+use kelp_embed::Errand;
 use kelp_sound::{Booster, Shaping};
 use kelp_spotify::{
     account::{self, ConnectError, Connection},
@@ -60,8 +64,10 @@ use kelp_windows::official::{self, Heard};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::{
+    apo,
     install::{self, Spots},
     media::Media,
+    outside,
     palette::{Fade, Tones},
     pictures::{self, Pictures},
     player::{NowPlaying, now_ms},
@@ -75,11 +81,11 @@ use bring::Draft;
 use browse::Place;
 use files::Files;
 use home::Home;
-use looks::Part;
 use lyrics::Verses;
 use menu::Menu;
 use options::Section;
 use playback::{Sleep, voice_of};
+use scene::Turns;
 use scroll::Scroll;
 use search::Search;
 use small::Small;
@@ -87,6 +93,7 @@ use speakers::Speakers;
 pub use stage::Stage;
 use tuner::Tuner;
 use view::{Measured, Panes, Slides, cover_of};
+use visit::Visit;
 use welcome::{Assist, Step};
 
 gpui::actions!(
@@ -120,6 +127,8 @@ gpui::actions!(
 const PLAN_URL: &str = "https://www.spotify.com/account/overview/";
 const DASHBOARD_URL: &str = "https://developer.spotify.com/dashboard";
 /// Opens Spotify's own app, if this PC has it.
+/// Where people make an entry of their own.
+const CREATE_URL: &str = "https://developer.spotify.com/dashboard/create";
 const SPOTIFY_APP: &str = "spotify:";
 const SOLOIST_URL: &str = "https://developer.spotify.com/documentation/soloist";
 
@@ -176,6 +185,8 @@ enum FromPlayer {
     Elsewhere(Event),
     /// Signing in for the small player is done.
     SignedIn,
+    /// The user has made an entry of their own with Spotify, with this client ID.
+    Made(String),
     /// It only plays half a minute.
     Preview,
     /// A link in it, to a page of Spotify's website.
@@ -208,6 +219,8 @@ pub struct Shell {
     /// The options Soloist was started with.
     voice: Voice,
     small: Small,
+    /// One of Spotify's own pages, while it is open.
+    visit: Option<Visit>,
     speakers: Speakers,
     /// The song that was pressed in the queue, until the player is there.
     jump: Option<String>,
@@ -221,6 +234,12 @@ pub struct Shell {
     /// What to go on with once Soloist is back.
     resume: Option<Last>,
     booster: Option<Booster>,
+    /// While Equalizer APO is being set up.
+    setting_up: bool,
+    /// Whether Spotify keeps the choice of the quality for this account itself.
+    quality_kept: bool,
+    /// Its installer, if Kelpline came with one.
+    installer: Option<PathBuf>,
     shaping: Option<Shaping>,
     /// How often in a row it couldn't be changed.
     shape_tries: u32,
@@ -248,6 +267,8 @@ pub struct Shell {
     notice_turn: u64,
     /// Whether the terms are unfolded.
     reading: bool,
+    /// Whether the other ways to music are unfolded.
+    more_ways: bool,
     /// Where the welcome is, while it shows.
     welcome: Option<Step>,
     /// Kelpline setting itself up, while it does.
@@ -272,13 +293,8 @@ pub struct Shell {
     /// Counts the sections shown, so that each comes in anew.
     section_turn: u64,
     tuner: Tuner,
-    /// The part of the look whose settings are unfolded.
-    part: Option<Part>,
-    /// The part that is folding up, and how many moves there were.
-    folding: Option<Part>,
-    fold_turn: u64,
-    /// How tall each part is when it is open.
-    fold_places: [Measured; Part::ALL.len()],
+    /// The setting that was looked for, which stands out on its page.
+    sought: Option<&'static str>,
     /// The library and the card on their way open or closed.
     slides: Slides,
     /// The switch that was pressed last, and a count of the presses.
@@ -296,6 +312,8 @@ pub struct Shell {
     search_box: Handle<TextInput>,
     /// Looks inside the open playlist or album.
     find_box: Handle<TextInput>,
+    /// Looks for a setting.
+    seek_box: Handle<TextInput>,
     /// Names a new playlist or a saved look.
     name_box: Handle<TextInput>,
     draft: Draft,
@@ -310,6 +328,9 @@ pub struct Shell {
     page_place: Measured,
     /// Where the playing song's row is on screen. Only stage.rs draws there.
     beat_places: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+    /// Where the record or the tape of the card is, and whether it can be seen.
+    turns: Rc<Cell<Turns>>,
+    turns_shown: Cell<bool>,
     volume_place: Measured,
     /// How many of the screen's pixels one of the design's is wide.
     dots: f32,
@@ -369,6 +390,9 @@ impl Shell {
             this.find_changed(text, cx)
         })
         .detach();
+        let seek_box = cx.new(|cx| TextInput::new("Find a setting", theme, cx));
+        cx.subscribe(&seek_box, |_, _, _: &Changed, cx| cx.notify())
+            .detach();
         let name_box = cx.new(|cx| TextInput::new("Give it a name", theme, cx));
         let mut shell = Self {
             account: Account::Restoring,
@@ -390,6 +414,9 @@ impl Shell {
             known: None,
             resume: None,
             booster: None,
+            setting_up: false,
+            quality_kept: false,
+            installer: apo::installer(),
             shaping: None,
             shape_tries: 0,
             outputs: Vec::new(),
@@ -408,6 +435,8 @@ impl Shell {
             notice: None,
             notice_turn: 0,
             reading: false,
+            more_ways: false,
+            visit: None,
             welcome: None,
             auto: None,
             assist: None,
@@ -426,10 +455,7 @@ impl Shell {
             section: Section::default(),
             section_turn: 0,
             tuner: Tuner::default(),
-            part: None,
-            folding: None,
-            fold_turn: 0,
-            fold_places: Default::default(),
+            sought: None,
             slides: Slides::default(),
             profile: None,
             flipped: None,
@@ -441,6 +467,7 @@ impl Shell {
             page_id: 0,
             search_box,
             find_box,
+            seek_box,
             name_box,
             draft: Draft::default(),
             search: None,
@@ -452,6 +479,8 @@ impl Shell {
             page_height: 600.0,
             page_place: Measured::default(),
             beat_places: Rc::default(),
+            turns: Rc::default(),
+            turns_shown: Cell::default(),
             volume_place: Measured::default(),
             pictures: RefCell::default(),
             dots: 1.0,
@@ -561,17 +590,15 @@ impl Shell {
     }
 
     fn choose_player(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
+        let options = PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
             prompt: Some("Choose soloist.exe".into()),
-        });
+        };
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
+            let chosen = outside::choose(options, cx).await;
+            let Some(path) = chosen.into_iter().next() else {
                 return;
             };
             this.update(cx, |this, cx| this.use_player(path, cx)).ok();
@@ -604,13 +631,19 @@ impl Shell {
         }
     }
 
-    /// Downloads the player from Spotify and starts it.
+    /// Downloads the player from Spotify and starts it. Whatever plays until then goes on, and
+    /// stays if this fails.
     fn fetch_player(&mut self, cx: &mut Context<Self>) {
         let Some(folder) = own::folder().filter(|_| !self.fetching) else {
             return;
         };
-        self.stop_player();
-        (self.settings.through_app, self.settings.small_player) = (false, false);
+        if !self.is_borrowed() {
+            // Its file couldn't be replaced while it runs.
+            self.stop_player();
+        }
+        if let Some(assist) = &mut self.assist {
+            assist.problem = None;
+        }
         self.fetching = true;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -621,22 +654,40 @@ impl Shell {
                 this.fetching = false;
                 match fetched {
                     Ok(exe) => {
+                        this.stop_player();
+                        this.now = NowPlaying::default();
+                        (this.settings.through_app, this.settings.small_player) = (false, false);
                         this.settings.soloist = Some(exe.clone());
                         this.save_settings();
                         this.start_player(exe, cx);
                     }
-                    Err(e) => {
-                        jot(&format!("getting the player: {e}"));
-                        this.link = Link::Off {
-                            problem: Some(e.to_string().into()),
-                        };
-                        cx.notify();
-                    }
+                    Err(e) => this.keep_player(&e.to_string(), cx),
                 }
             })
             .ok();
         })
         .detach();
+    }
+
+    /// Goes on with what there was, as the player couldn't be downloaded.
+    fn keep_player(&mut self, problem: &str, cx: &mut Context<Self>) {
+        jot(&format!("getting the player: {problem}"));
+        let problem = SharedString::from(problem.to_owned());
+        let old = self.settings.soloist.clone().filter(|exe| exe.exists());
+        match (self.is_borrowed(), old) {
+            (true, _) => {}
+            (false, Some(exe)) => self.start_player(exe, cx),
+            (false, None) => {
+                self.link = Link::Off {
+                    problem: Some(problem.clone()),
+                };
+            }
+        }
+        match &mut self.assist {
+            Some(assist) => assist.problem = Some(problem),
+            None => self.announce(problem, cx),
+        }
+        cx.notify();
     }
 
     /// Hands the copied key to Soloist and starts it. Kelpline doesn't keep it.
@@ -645,7 +696,7 @@ impl Shell {
         else {
             return;
         };
-        let copied = copied_text(cx).unwrap_or_default();
+        let copied = outside::copied(cx).unwrap_or_default();
         let key = match key_in(&copied) {
             Ok(key) => key.to_owned(),
             Err(problem) => return self.announce(problem, cx),
@@ -658,7 +709,7 @@ impl Shell {
             this.update(cx, |this, cx| match saved {
                 Ok(()) => {
                     // It opens the user's own player, so it shouldn't lie around.
-                    forget_copied(cx);
+                    outside::copy(String::new(), cx);
                     this.announce("The player has its key. Starting it.", cx);
                     this.retry_player(cx);
                 }
@@ -853,8 +904,9 @@ impl Shell {
                 self.painted = None;
             }
             FromPlayer::SignedIn => self.signed_in(cx),
+            FromPlayer::Made(id) => self.made_app(&id, cx),
             FromPlayer::Preview => self.only_preview(cx),
-            FromPlayer::Link(address) => cx.open_url(&address),
+            FromPlayer::Link(address) => outside::open(&address, cx),
             FromPlayer::Failed(problem) => {
                 self.now = NowPlaying::default();
                 self.link = Link::Off {
@@ -1043,7 +1095,7 @@ impl Shell {
             return true;
         }
         if let Link::Off { problem } = &mut self.link {
-            *problem = Some("Set up the player to hear music.".into());
+            *problem = Some("Log in with Spotify to hear music.".into());
             cx.notify();
             return false;
         }
@@ -1201,6 +1253,7 @@ impl Shell {
 
     fn settle(&mut self, result: Result<Option<Connection>, ConnectError>, cx: &mut Context<Self>) {
         self.home = Home::default();
+        let agreed = self.end_visit(cx) && matches!(result, Ok(Some(_)));
         let problem = match &result {
             Ok(_) | Err(ConnectError::Auth(AuthError::Cancelled)) => None,
             Err(e) => Some(e.to_string()),
@@ -1217,6 +1270,9 @@ impl Shell {
         self.use_open(cx);
         if let Some(problem) = problem.filter(|_| self.has_open()) {
             self.announce(problem, cx);
+        }
+        if agreed {
+            self.announce("Your playlists and liked songs are here now.", cx);
         }
         self.load_profile(cx);
         self.load_home(cx);
@@ -1258,7 +1314,7 @@ impl Shell {
     }
 
     fn sign_in(&mut self, cx: &mut Context<Self>) {
-        let Some(copied) = copied_text(cx) else {
+        let Some(copied) = outside::copied(cx) else {
             return self.fail(
                 "Copy your app's client ID first, then press this again.",
                 cx,
@@ -1280,13 +1336,14 @@ impl Shell {
             this.update(cx, |this, cx| match (saved, account::known_app()) {
                 (Ok(Some(saved)), _) => this.settle(Ok(Some(saved)), cx),
                 (_, Some(app)) => this.sign_in_to(app, cx),
-                (_, None) => this.begin_assist(cx),
+                (_, None) => this.visit(Errand::MakeApp, cx),
             })
             .ok();
         })
         .detach();
     }
 
+    /// Asks the user on Spotify's page whether Kelpline may show their playlists.
     fn sign_in_to(&mut self, client_id: ClientId, cx: &mut Context<Self>) {
         let pending = match PendingSignIn::start(client_id.clone()) {
             Ok(pending) => pending,
@@ -1294,12 +1351,16 @@ impl Shell {
         };
 
         let page = pending.browser_url();
-        cx.open_url(&page);
         let cancel = Arc::new(AtomicBool::new(false));
         self.account = Account::Waiting {
             cancel: cancel.clone(),
-            page,
+            page: page.clone(),
         };
+        // Whoever made the entry in their own browser is signed in there.
+        match self.assist.as_ref().is_some_and(|assist| assist.outside) {
+            true => outside::open(&page, cx),
+            false => self.visit(Errand::Agree(page), cx),
+        }
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -1346,23 +1407,6 @@ impl Shell {
             Err(e) => self.fail(e.to_string(), cx),
         }
     }
-}
-
-/// What the user copied. Checks bring a file, to leave the real clipboard alone.
-fn copied_text(cx: &mut Context<Shell>) -> Option<String> {
-    #[cfg(feature = "screen-check")]
-    if let Ok(file) = std::env::var("KELPLINE_CHECK_PASTE") {
-        return std::fs::read_to_string(file).ok();
-    }
-    cx.read_from_clipboard()?.text()
-}
-
-fn forget_copied(cx: &mut Context<Shell>) {
-    #[cfg(feature = "screen-check")]
-    if std::env::var_os("KELPLINE_CHECK_PASTE").is_some() {
-        return;
-    }
-    cx.write_to_clipboard(ClipboardItem::new_string(String::new()));
 }
 
 /// The Soloist key in a copied text, or what is wrong with it.

@@ -36,6 +36,14 @@ The gap between panels is 12 px in the default theme. The smallest window is
 
 | Name | What makes it different |
 |---|---|
+| Turntable | The cover on a record that turns, on the left; a wave as the line, covers only |
+| Observatory | Stars that come closer, a record, a floating player, no panels |
+| Outrun | Pink and violet over a horizon with a grid, player on top, a wave |
+| Tide | Waves behind blurred glass, blue-green, the card on the left |
+| Sunburst | Rays from the corner, solid panels far apart, the line in blocks |
+| Snapshot | Light, the cover as a photo with a white edge, dots, Georgia |
+| Mixtape | Light, a tape that turns, hard shadows, the line in blocks, Verdana |
+| Halftone | Light and red like a printed comic, large dots, hard shadows |
 | Kelp (default) | Frosted glass in the song's colours |
 | Drift | Library as covers, card on the left, floating player, large titles |
 | Aurora | Its own green light, very round, always drifting, player on top, no card |
@@ -55,14 +63,25 @@ The gap between panels is 12 px in the default theme. The smallest window is
 | Meadow | Light, green and yellow, floating player, Verdana |
 | Sakura | Light, pink, the roundest, roomy rows, card on the left |
 
-They are offered in three groups: in the colours of the song, with colours of their
-own, and light.
+They are offered in four groups: built differently, in the colours of the song, with
+colours of their own, and light.
 
-Settings > Look shows each as a small drawing of the app wearing it. Below are
-four quick changes (colour, dark or light, rows, size), then everything else in
-seven folded parts, one open at a time. A part says "Changed" when it differs from
-its theme and can be put back by itself. Looks can be saved, copied as text and
-pasted. A theme keeps the user's size and motion choices.
+A look can also change these, each by itself:
+
+- What the cover lies in: nothing, a record, a photo or a tape. The cover itself always
+  stays whole. Records and tapes turn only while music plays.
+- What is behind the pages: soft light, stars, a horizon, rays, waves or dots.
+- The line of the song: a bar, a wave, blocks or thin. The wave is made up from the song's
+  address, not measured, and the app says so.
+
+## Settings
+
+A list of pages on the left with a search over it, and the open page beside it: Themes,
+Colours and style, Layout, Sound, Playing, Music and account, Window and start, Shortcuts,
+About. The search goes through every setting and other words for it, opens the page and marks
+the setting for a moment. Themes shows each look as a small drawing of the app wearing it.
+Looks can be saved, copied as text and pasted. A theme keeps the user's size and motion
+choices.
 
 ## Colour
 
@@ -120,7 +139,7 @@ Home, search, playlist, album, artist, queue, new playlist and settings.
 
 The picture and name come from Spotify and open a menu: the user's page, the plan,
 settings and disconnecting. Without a picture there is the name's first letter.
-Settings > Profile shows them large with a Premium mark once the player is linked,
+Settings > Music and account shows them large with a Premium mark once the player is linked,
 because the player only works with Premium. Spotify doesn't tell apps which kind of
 plan it is, so a button leads to its own page instead of a guess.
 

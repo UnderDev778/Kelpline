@@ -1,0 +1,39 @@
+<!doctype html>
+<title>Stand-in</title>
+<body style="background:#1b1b1b;color:#eee;font:16px sans-serif;padding:24px">
+<h1 style="font-size:24px">Create app</h1>
+<form id="form" onsubmit="return false" style="display:grid;gap:14px;max-width:520px">
+  <label>App name<br><input id="name" style="width:100%"></label>
+  <label>App description<br><textarea id="description" style="width:100%"></textarea></label>
+  <div><div><label for="newRedirectUri">Redirect URIs</label></div>
+    <div><input id="newRedirectUri" style="width:70%"> <button type="button" id="add">Add</button></div></div>
+  <ul id="uris"></ul>
+  <label><input type="checkbox" id="web"> Web API</label>
+  <label><input type="checkbox" id="terms"> I understand and agree with the terms</label>
+  <div><button type="button" id="save">Save</button></div>
+</form>
+<script>
+// Like the real page, it keeps what is in its boxes for itself: something that is only
+// set, without the page being told in the way that typing does, doesn't count.
+const own = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+const area = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+const kept = {}, uris = [];
+for (const box of document.querySelectorAll('#name, #description, #newRedirectUri')) {
+  const plain = box.tagName === 'TEXTAREA' ? area : own;
+  let seen = '';
+  Object.defineProperty(box, 'value', { get: () => plain.get.call(box), set: v => { seen = v; plain.set.call(box, v); } });
+  box.addEventListener('input', () => { const now = plain.get.call(box); if (now !== seen) kept[box.id] = seen = now; });
+}
+add.onclick = () => {
+  if (!kept.newRedirectUri) return;
+  uris.push(kept.newRedirectUri);
+  document.getElementById('uris').innerHTML = uris.map(u => `<li>${u}</li>`).join('');
+  newRedirectUri.value = kept.newRedirectUri = '';
+};
+// The user reads for a moment, then ticks the terms and presses Save.
+setTimeout(() => {
+  const told = { ...kept, uris, web: web.checked, terms: terms.checked };
+  fetch('/pressed/made-' + encodeURIComponent(JSON.stringify(told)));
+  history.pushState({}, '', '/dashboard/0123456789abcdef0123456789abcdef');
+}, 3500);
+</script>

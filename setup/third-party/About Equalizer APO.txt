@@ -1,0 +1,11 @@
+Equalizer APO 1.4.2 is a program by Jonas Dahlinger that changes the sound of Windows.
+It is free software under the GNU General Public License, version 2, which is beside this
+file. It isn't part of Kelpline. Its installer is here unchanged, and only runs when you
+press "Set it up" in Kelpline's equaliser.
+
+Its source code is offered in the same place as the setup you got this from, as
+EqualizerAPO-src-1.4.2.zip, and by its author at
+https://sourceforge.net/projects/equalizerapo/files/1.4.2/
+
+You can remove it at any time in Windows' settings, under Apps. Removing Kelpline leaves
+it where it is.
