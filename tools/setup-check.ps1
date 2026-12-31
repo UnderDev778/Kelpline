@@ -18,8 +18,12 @@ New-Item -ItemType Directory -Force "$WorkDir\home\Desktop", $OutDir | Out-Null
 
 $own = @{ LOCALAPPDATA = $env:LOCALAPPDATA; APPDATA = $env:APPDATA; USERPROFILE = $env:USERPROFILE }
 # The setup's own program, which waits for the one that it starts from the temporary folder.
-function Start-Silent([string] $program, [string[]] $with) {
-    $run = Start-Process $program -ArgumentList ($with + '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -PassThru -Wait
+# With `-Wait` PowerShell would also wait for the Kelpline that an update opens.
+function Start-Silent([string] $program, [string[]] $with, [switch] $Alone) {
+    $wait = if ($Alone) { @{} } else { @{ Wait = $true } }
+    $run = Start-Process $program -ArgumentList ($with + '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -PassThru @wait
+    [void]$run.Handle
+    if (-not $run.WaitForExit(90000)) { return -1 }
     $run.ExitCode
 }
 $kept = "$WorkDir\Kelpline"
@@ -48,6 +52,14 @@ try {
     Test-That 'the open one closed first' (Wait-Until { $script:app.HasExited } 3000)
     Test-That 'its settings are still there' (Test-Path "$kept\settings.json")
     Stop-Checked
+
+    # The way that Kelpline updates itself: it starts the setup, which opens it again.
+    $running = { Get-Process Kelpline -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe } }
+    Test-That 'a setup by hand opens nothing' (-not (& $running))
+    $env:LOCALAPPDATA = $WorkDir
+    Test-That 'an update installs without a question' ((Start-Silent $setup ($places + '/SP-', '/UPDATE=1') -Alone) -eq 0)
+    Test-That 'and opens the new version' (Wait-Until { & $running } 10000)
+    & $running | ForEach-Object { Start-Sleep -Milliseconds 1500; [KelpWindow]::Close([KelpWindow]::Find($_.Id)); if (-not $_.WaitForExit(8000)) { Stop-Process -Id $_.Id -Force -Confirm:$false } }
 
     $env:LOCALAPPDATA = $WorkDir
     [IO.File]::WriteAllText("$kept\library.json", '{"liked":[],"lists":[]}')

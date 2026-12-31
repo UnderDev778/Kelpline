@@ -459,11 +459,13 @@ impl Shell {
             }
             _ => None,
         };
-        let tall = empty || sign_in.is_some();
+        let newer = self.renew_card(true, t, cx);
+        let tall = empty || sign_in.is_some() || newer.is_some();
         let head = div()
             .flex()
             .flex_col()
             .gap(px(12.0))
+            .children(newer)
             .when(empty, |head| head.child(title("Home")))
             .children(sign_in)
             .children(note.map(|note| label(note, t.muted)))

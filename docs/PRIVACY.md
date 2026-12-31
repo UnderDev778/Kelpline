@@ -52,8 +52,16 @@ policy](https://www.spotify.com/privacy) says. They are kept in
 `%LOCALAPPDATA%\Kelpline\browser`, apart from your browser's. **Settings > Music and
 account > Sign out** removes them. Without this player there are none.
 
+**Newer versions.** Once a day, after the start, Kelpline asks GitHub (`api.github.com`) what its
+newest version is. If you press **Update**, it is downloaded from there. GitHub sees your internet
+address, and nothing else is sent. **Settings > About** switches the question off.
+
+**The file with everything.** If you save one, your playlists, liked songs, looks, the equaliser
+and your habits are written where you want them. Your sign-in is never in it.
+
 **Bringing your playlists.** Spotify's page for making an entry opens inside Kelpline, as
-described above. Kelpline fills in a name, a description and an address there, and reads the
+described above. Kelpline looks there for an entry with its own name, and opens it. If there is
+none, it fills in a name, a description and an address there, and reads the
 client ID from the page's address afterwards. It reads nothing else on that page, and it never
 ticks Spotify's terms or presses Save.
 

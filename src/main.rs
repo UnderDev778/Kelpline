@@ -34,6 +34,14 @@ fn window_size(args: impl Iterator<Item = String>) -> Option<Size<Pixels>> {
     Some(size(px(w), px(h)))
 }
 
+/// The old version that this one takes the place of, if it was started by one.
+fn after(args: impl Iterator<Item = String>) -> Option<u32> {
+    args.skip_while(|a| a != install::AFTER)
+        .nth(1)?
+        .parse()
+        .ok()
+}
+
 /// Where the window was last time, if that is still on a screen.
 fn remembered(cx: &App) -> Option<WindowBounds> {
     let spot = settings::Settings::load().window?;
@@ -97,6 +105,12 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some(apo::SET_UP) {
         std::process::exit(apo::run(std::env::args().skip(2)));
     }
+    let old = after(std::env::args());
+    if let Some(old) = old {
+        // It still writes down its settings.
+        kelp_windows::running::wait_for(old, std::time::Duration::from_secs(20));
+    }
+    std::thread::spawn(move || install::tidy(old.is_some()));
     let requested = window_size(std::env::args());
     let with_windows = std::env::args().any(|a| a == install::WITH_WINDOWS);
     gpui_platform::application()
@@ -157,6 +171,14 @@ mod tests {
 
     fn parse(args: &[&str]) -> Option<Size<Pixels>> {
         window_size(args.iter().map(|a| a.to_string()))
+    }
+
+    #[test]
+    fn a_new_version_knows_which_one_it_waits_for() {
+        let given = |args: &[&str]| after(args.iter().map(|a| a.to_string()));
+        assert_eq!(given(&["app", "--after", "42"]), Some(42));
+        assert_eq!(given(&["app", "--after"]), None);
+        assert_eq!(given(&["app", "42"]), None);
     }
 
     #[test]

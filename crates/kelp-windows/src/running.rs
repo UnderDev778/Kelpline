@@ -8,7 +8,10 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{CloseHandle, HWND, LPARAM, WPARAM},
-        System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess},
+        System::Threading::{
+            OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+            WaitForSingleObject,
+        },
         UI::WindowsAndMessaging::{
             EnumWindows, GetWindowThreadProcessId, IDYES, MB_DEFBUTTON1, MB_ICONQUESTION,
             MB_SETFOREGROUND, MB_YESNO, MessageBoxW, PostMessageW, WM_CLOSE,
@@ -63,6 +66,17 @@ pub fn close(mine: impl Fn(&Path) -> bool, patience: Duration) {
     }
 }
 
+/// Waits until this program has ended, but no longer than that.
+pub fn wait_for(id: u32, patience: Duration) {
+    // SAFETY: the handle is only used here and closed again. One that is gone already has none.
+    unsafe {
+        if let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, id) {
+            WaitForSingleObject(process, patience.as_millis() as u32);
+            let _ = CloseHandle(process);
+        }
+    }
+}
+
 /// Asks something in a plain box of Windows', for when there is no window yet.
 pub fn ask(title: &str, question: &str) -> bool {
     let style = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON1 | MB_SETFOREGROUND;
@@ -97,5 +111,26 @@ mod tests {
         two.wait().unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
         assert!(ended && stays);
+    }
+
+    #[test]
+    fn waiting_ends_with_the_program_or_with_patience() {
+        let ping = |times: &str| {
+            let mut waits = std::process::Command::new("ping.exe");
+            waits.args(["-n", times, "127.0.0.1"]);
+            waits.stdout(std::process::Stdio::null()).spawn().unwrap()
+        };
+        let begun = Instant::now();
+        let mut short = ping("2");
+        wait_for(short.id(), Duration::from_secs(20));
+        assert!(short.try_wait().unwrap().is_some() && begun.elapsed() < Duration::from_secs(15));
+        let mut long = ping("60");
+        wait_for(long.id(), Duration::from_millis(100));
+        assert!(long.try_wait().unwrap().is_none());
+        long.kill().unwrap();
+        long.wait().unwrap();
+        // One that ended long ago is no reason to wait.
+        wait_for(long.id(), Duration::from_secs(20));
+        assert!(begun.elapsed() < Duration::from_secs(20));
     }
 }

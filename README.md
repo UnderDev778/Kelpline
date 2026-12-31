@@ -19,7 +19,7 @@ and also plays your own files.</p>
   liked songs and the queue. Sorting, finding a song in a list, a mini player, a sleep
   timer, media keys and shortcuts.
 - **Sing along.** The words of the song light up as they are sung. Press a line to jump
-  there.
+  there. For your own files it also reads `.lrc` files and the words in their tags.
 - **Finds you music.** Without a key, the home page suggests songs that go with what you
   heard and liked, and shows what is popular in your country.
 - **On any device.** With a connected account, move the music to your phone, television or
@@ -28,6 +28,9 @@ and also plays your own files.</p>
   distort. For your own files they work right away. For Spotify they need [Equalizer
   APO](https://sourceforge.net/projects/equalizerapo/), which is free, comes with Kelpline's
   setup and is ready after one press.
+- **Updates itself.** Kelpline tells you when there is a newer version, and one press installs it.
+- **Yours to take along.** Playlists, liked songs, looks and settings go into one file, for
+  another PC or your phone.
 - **Lossless.** With Premium, up to 24-bit, as an extra that you set up once. The player shows
   the quality that really plays.
 
@@ -66,7 +69,7 @@ are under **More ways**.
 |---|---|---|
 | **Files on your PC** (MP3, FLAC, M4A, OGG, WAV) | Nothing. Choose the folder. | Lowest |
 | **Spotify** | A Free or a Premium account, and no key or code. Press **Log in with Spotify**, once. Search, albums, artists, liked songs, playlists and the queue look and work as with Premium. Spotify's own small player plays whole songs, with its ads for Free accounts. | 35 to 180 MB more |
-| **Spotify, with my playlists** | Premium. Spotify wants a form for this, and Kelpline fills it in: you read and tick Spotify's terms and press Save. | 35 to 180 MB more |
+| **Spotify, with my playlists** | Premium. You sign in and agree. The first time, you also read and tick Spotify's terms and press Save, and Kelpline does the rest. | 35 to 180 MB more |
 | **Spotify, through its app** | Spotify's app, with a Free or a Premium account. Kelpline shows the song and controls it. | Spotify's app runs as well |
 
 Lossless is an extra for Premium, under **Settings > Sound**. It is the only thing that needs a

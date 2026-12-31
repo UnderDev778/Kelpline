@@ -9,7 +9,7 @@ gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
 
 [package]
 name = "kelpline"
-version = "0.4.0"
+version = "5.0.0"
 edition = "2024"
 publish = false
 description = "A native desktop music player"
@@ -26,6 +26,7 @@ kelp-embed = { path = "crates/kelp-embed" }
 kelp-files = { path = "crates/kelp-files" }
 kelp-sound = { path = "crates/kelp-sound" }
 kelp-spotify = { path = "crates/kelp-spotify" }
+kelp-update = { path = "crates/kelp-update" }
 kelp-windows = { path = "crates/kelp-windows" }
 raw-window-handle = "0.6"
 serde = { version = "1.0.230", features = ["derive"] }

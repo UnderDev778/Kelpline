@@ -199,6 +199,18 @@ impl Shell {
         cx.notify();
     }
 
+    /// Reads the library on this PC once more, after songs have come into it.
+    pub(super) fn reload_library(&mut self, cx: &mut Context<Self>) {
+        if let Account::Connected(connection) = &mut self.account
+            && let Ok(lists) = connection.client.playlists()
+        {
+            connection.playlists = lists;
+        }
+        self.home = Home::default();
+        self.load_home(cx);
+        cx.notify();
+    }
+
     /// Starts the thread that the small player is on.
     pub(super) fn follow_small(&mut self, cx: &mut Context<Self>) {
         let (Some(parent), Some(folder)) = (self.handle, beside_settings("browser")) else {

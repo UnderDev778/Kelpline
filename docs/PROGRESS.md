@@ -58,13 +58,17 @@ Spotify yet.
 | Shortcuts, media keys, mini player, sleep timer | VERIFIED LOCALLY | `tools/settings-check.ps1`; media keys only in unit tests |
 | Logo and program icon | VERIFIED LOCALLY | Drawn at 16 to 256 px and looked at |
 | Motion and gliding lists | VERIFIED LOCALLY | `tools/frame-measure.ps1`, `tools/browse-check.ps1` |
+| Newer versions: finding, downloading, comparing, taking the place of the old one | VERIFIED LOCALLY | 7 unit tests; `tools/settings-check.ps1 -Parts 21` with a made-up GitHub exchanges the file of a running Kelpline and opens the new one. The way through the setup: `tools/setup-check.ps1`. Not done with a real release yet, as 5.0.0 is the first that can |
+| Everything in one file, and back | VERIFIED LOCALLY | Unit tests; `tools/settings-check.ps1 -Parts 22` |
+| Files as loud as each other, `.lrc` files and words in tags | VERIFIED LOCALLY | Unit tests; not listened to |
+| Finding the entry that Kelpline made before | PARTLY VERIFIED | Tried on a made-up list and form in a browser. Nobody has seen it on Spotify's own page yet |
 | Extensions | Not started | - |
 | The project's page, guide, terms, privacy notes, automatic checks | IMPLEMENTED | - |
 
-Checks: 98 unit tests in the app, 18 in `kelp-files`, 66 in `kelp-spotify`, 12 in `kelp-sound`,
-14 in `kelp-windows`, 6 in `kelp-loud` and 8 in `kelp-embed`, Clippy with warnings denied,
-`tools/browse-check.ps1` (51 checks), `tools/settings-check.ps1` (169 in 20 parts),
-`tools/setup-check.ps1` (18), `tools/click-check.ps1` (6), `tools/capture.ps1` and
+Checks: 104 unit tests in the app, 20 in `kelp-files`, 68 in `kelp-spotify`, 12 in `kelp-sound`,
+15 in `kelp-windows`, 7 in `kelp-update`, 6 in `kelp-loud` and 8 in `kelp-embed`, Clippy with warnings denied,
+`tools/browse-check.ps1` (51 checks), `tools/settings-check.ps1` (181 in 22 parts),
+`tools/setup-check.ps1` (21), `tools/click-check.ps1` (6), `tools/capture.ps1` and
 `tools/frame-measure.ps1`.
 Their windows stay behind the user's own. Run them one at a time, and not while
 something is being built, because some of them watch the clock.
