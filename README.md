@@ -36,12 +36,12 @@ and also plays your own files.</p>
 
 | | |
 |---|---|
-| ![The welcome](design/shots/welcome.png) | ![Equaliser](design/shots/equaliser.png) |
-| ![Lyrics that light up](design/shots/lyrics.png) | ![Playing on another device](design/shots/devices.png) |
 | ![Turntable, with a record](design/shots/theme-turntable.png) | ![Outrun, with a neon sun](design/shots/theme-outrun.png) |
 | ![Observatory, with stars](design/shots/theme-observatory.png) | ![Mixtape, with a tape](design/shots/theme-mixtape.png) |
+| ![Equaliser](design/shots/equaliser.png) | ![Playing on another device](design/shots/devices.png) |
 
-Every song, name and cover in the pictures is made up.
+The pictures show version 5.0.0 with a real playlist. Only the name of the account was taken out.
+The covers belong to the artists and their labels.
 
 ## Get it
 
