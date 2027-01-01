@@ -13,8 +13,9 @@ use windows::{
             WaitForSingleObject,
         },
         UI::WindowsAndMessaging::{
-            EnumWindows, GetWindowThreadProcessId, IDYES, MB_DEFBUTTON1, MB_ICONQUESTION,
-            MB_SETFOREGROUND, MB_YESNO, MessageBoxW, PostMessageW, WM_CLOSE,
+            EnumWindows, GetWindowThreadProcessId, IDYES, MB_DEFBUTTON1, MB_ICONINFORMATION,
+            MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_YESNO, MessageBoxW, PostMessageW,
+            WM_CLOSE,
         },
     },
     core::{BOOL, HSTRING},
@@ -84,6 +85,13 @@ pub fn ask(title: &str, question: &str) -> bool {
     let answer =
         unsafe { MessageBoxW(None, &HSTRING::from(question), &HSTRING::from(title), style) };
     answer == IDYES
+}
+
+/// Says something in a plain box of Windows'.
+pub fn tell(title: &str, text: &str) {
+    let style = MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND;
+    // SAFETY: both texts outlive the call, and no window has to own the box.
+    unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(title), style) };
 }
 
 #[cfg(test)]

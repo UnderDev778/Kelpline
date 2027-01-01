@@ -80,6 +80,11 @@ because Spotify doesn't let others pass it on. It is bound to 127.0.0.1 and stop
 when Kelpline closes. Its socket has no authentication, so any local process can control it.
 This is a known limitation.
 
+A job object of Windows' holds it to Kelpline (`kelp-windows/tied.rs`), so it also ends when
+Kelpline crashes or is ended from the Task Manager. Versions before 5 could leave one behind
+that played on without a window. Such a player, in Kelpline's own folder and with nobody that
+started it, is taken over by the next Kelpline, and its memory is looked after as well.
+
 Soloist has no option for the quality. It reads it from `settings/prefs` in its data folder
 when it starts, and more specific files for each account count more. Spotify documents none of
 this, so it can end with any version. `soloist/quality.rs` writes it before a start, and only if
@@ -212,6 +217,10 @@ The own player isn't listened to until it says that it plays again.
 - APO's installer opens its window for choosing the outputs even when it is silent.
   `kelp-windows/selector.rs` ticks the user's output there. If that doesn't work, the window
   stays open for the user.
+- While there is no Equalizer APO, Kelpline looks for it again every few seconds, so one that is
+  installed by hand works without starting Kelpline again.
+- A build with `screen-check` never looks for the real Equalizer APO, and only says that it is
+  for tests when somebody opens it by hand.
 
 ## Spotify's page for making an entry
 

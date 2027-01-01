@@ -759,8 +759,16 @@ impl Shell {
                     }
                     _ => exe,
                 };
+                // One that an earlier Kelpline has left behind is joined, and ends with this one.
+                if own::is_own(&exe) {
+                    kelp_windows::tied::take_over(&exe);
+                }
                 let opened = Player::open(&exe, &data_dir, &voice, PLAYER_START_TIMEOUT, cancel);
                 let result = opened.and_then(|player| {
+                    // It would play on if Kelpline was ended from outside.
+                    if let Some(process) = player.process() {
+                        kelp_windows::tied::tie(process);
+                    }
                     let _ = outbox.send_blocking(FromPlayer::Ready);
                     player.run(inbox, |event| {
                         outbox.send_blocking(FromPlayer::Event(event)).is_ok()

@@ -164,10 +164,13 @@ impl Family {
     }
 }
 
-/// Every program that this one started, and those that they started in turn.
+/// Every program that this one started or took over, and those that they started in turn.
 fn family() -> Vec<(u32, String)> {
     let all = crate::processes();
     let mut found = vec![(std::process::id(), String::new())];
+    let taken = crate::tied::taken();
+    let taken = all.iter().filter(|p| taken.contains(&p.id));
+    found.extend(taken.map(|p| (p.id, p.name.clone())));
     let mut at = 0;
     while let Some((parent, _)) = found.get(at) {
         let children = all

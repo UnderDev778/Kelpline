@@ -105,6 +105,13 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some(apo::SET_UP) {
         std::process::exit(apo::run(std::env::args().skip(2)));
     }
+    // Every check says more than that. Without it, somebody found this copy by accident.
+    if cfg!(feature = "screen-check") && std::env::args().len() == 1 {
+        return kelp_windows::running::tell(
+            "Kelpline",
+            "This copy of Kelpline is only for tests, and parts of it, such as the equaliser, don't work here. Please open the real one.",
+        );
+    }
     let old = after(std::env::args());
     if let Some(old) = old {
         // It still writes down its settings.

@@ -35,7 +35,7 @@ function Push-Wheel([int] $steps, [int] $x = 800, [int] $y = 450) {
 # more to clean up after it when the graphics card is busy, so that isn't timed.
 function Test-Ended([int] $ms = 5000) { (Wait-Until { $script:app.HasExited } $ms) -and $script:app.ExitCode -eq 0 }
 # `$Settings` is what settings.json holds, besides where the player is.
-function Start-Checked([hashtable] $Settings = @{}, [string] $Size = '1280x720', [switch] $OwnPlayer, [hashtable] $Environment = @{}, [string] $Log = '') {
+function Start-Checked([hashtable] $Settings = @{}, [string] $Size = '1280x720', [switch] $OwnPlayer, [hashtable] $Environment = @{}, [string] $Log = '', [string] $LeftOver = '') {
     $script:data = "$WorkDir\soloist\data"
     New-Item -ItemType Directory -Force $script:data, "$WorkDir\Kelpline", $OutDir | Out-Null
     # The suggestions of the last time have covers from a made-up service that is gone.
@@ -46,7 +46,14 @@ function Start-Checked([hashtable] $Settings = @{}, [string] $Size = '1280x720',
     Start-Sleep -Milliseconds 200
     $site = "http://127.0.0.1:$([IO.File]::ReadAllText("$WorkDir\api.port"))"
     $player = "$StandIns\stand_in_player.exe"
-    if (-not $OwnPlayer) {
+    # A player that an earlier Kelpline has left running, so nobody is its parent any more.
+    if ($LeftOver) {
+        $env:STAND_IN_LINKED = $site
+        # `-Wait` would also wait for the player.
+        (Start-Process cmd -ArgumentList '/c', "start `"`" /b `"$LeftOver`" --data-dir `"$script:data`"" -WindowStyle Hidden -PassThru).WaitForExit()
+        if (-not (Wait-Until { Test-Path "$script:data\ws.port" })) { throw 'the player that was left behind did not start' }
+        Start-Sleep -Milliseconds 200
+    } elseif (-not $OwnPlayer) {
         $script:started += Start-Process $player -ArgumentList "`"$script:data`"", $site -PassThru -WindowStyle Hidden
         if (-not (Wait-Until { Test-Path "$script:data\ws.port" })) { throw 'the stand-in player did not start' }
         Start-Sleep -Milliseconds 200

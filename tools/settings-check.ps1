@@ -214,6 +214,15 @@ if ($Parts -contains 2) {
         Test-That 'only one player is running' ($players.Count -eq 1)
         [KelpWindow]::Close($h)
         Test-That 'closing still ends everything' ((Test-Ended 5000) -and (Wait-Until { -not (Get-Process -Id $players[0].ProcessId -ErrorAction SilentlyContinue) } 2000))
+        Stop-Checked
+
+        # Ended from the Task Manager, Kelpline can't tidy up after itself any more.
+        Start-Checked -Size '1280x800' -OwnPlayer
+        $player = { Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)" | Where-Object ExecutablePath -like "$StandIns*" }
+        Test-That 'the player is there again' (Wait-Until { @(& $player).Count -eq 1 })
+        $left = @(& $player)[0].ProcessId
+        Stop-Process -Id $app.Id -Force -Confirm:$false
+        Test-That 'the player ends with Kelpline, however that ends' (Wait-Until { -not (Get-Process -Id $left -ErrorAction SilentlyContinue) } 3000)
     } finally { Stop-Checked }
 }
 
@@ -316,6 +325,15 @@ if ($Parts -contains 6) {
         Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ soloist = "$made\soloist.exe" }
         Test-That 'a downloaded player is taken in' ((Test-Told '"get_queue"') -and (Test-Saved { param($s) $s.soloist -eq $copy }) -and (Test-Path $copy))
         [KelpWindow]::Close($h); [void](Test-Ended 5000)
+        Stop-Checked
+
+        # Versions before 5 could leave one behind, which then played on without a window.
+        $running = { @(Get-Process soloist -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $copy }) }
+        Start-Checked -Size '1280x800' -Settings @{ soloist = $copy } -LeftOver $copy
+        Test-That 'a player that was left behind is used' ((Test-Told '"get_queue"') -and (& $running).Count -eq 1)
+        [KelpWindow]::Close($h)
+        Test-That 'and ends with Kelpline this time' ((Test-Ended 5000) -and (Wait-Until { (& $running).Count -eq 0 } 3000))
+        & $running | Stop-Process -Force -Confirm:$false
         Stop-Checked
 
         # Without the player's file on Spotify's side, what played before goes on.
@@ -769,6 +787,15 @@ if ($Parts -contains 18) {
         Start-Sleep -Milliseconds 900; Save-Shot 'set-up'
         Push-Click $bass[0] $bass[1] 500; Save-Shot 'set-up-bass'
         Test-That 'and it works at once' (Wait-Until { (Read-Log "$made\kelpline.txt") -match 'GraphicEQ: 31 6; 62 5' })
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+        Stop-Checked
+
+        # Whoever installs Equalizer APO by hand has nothing else to do.
+        Remove-Item $made -Recurse -Force -Confirm:$false
+        Start-Checked -Size '1280x800' -Settings @{ linked = $true; sound = @{ equaliser = $true; bands = @(7, 5, 0, 0, 0, 0, 0, 0, 0, 0) } } -Environment @{ KELPLINE_CHECK_BOOST = $made }
+        Start-Sleep -Milliseconds 1500
+        New-Item -ItemType Directory $made | Out-Null
+        Test-That 'installed by hand, it works without another press' (Wait-Until { (Read-Log "$made\kelpline.txt") -match 'GraphicEQ: 31 7; 62 5' } 30000)
         [KelpWindow]::Close($h); [void](Test-Ended 5000)
         Stop-Checked
 

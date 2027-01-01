@@ -103,6 +103,7 @@ impl Shell {
             _ => {
                 // It may have been installed since.
                 self.look_for_booster();
+                self.shape_sound(cx);
                 Tuner::Open(Instant::now())
             }
         };
@@ -287,8 +288,9 @@ impl Shell {
                         t,
                         cx.listener(|this, _, _, cx| {
                             this.look_for_booster();
-                            if this.booster.is_none() {
-                                this.announce("Equalizer APO isn't installed yet.", cx);
+                            match this.booster {
+                                Some(_) => this.shape_sound(cx),
+                                None => this.announce("Equalizer APO isn't installed yet.", cx),
                             }
                             cx.notify();
                         }),

@@ -15,6 +15,8 @@ Spotify yet.
 | The setup, updating with it, uninstalling | VERIFIED LOCALLY | `tools/setup-check.ps1` under a name of its own (18 checks). A real update from 0.3.2 wasn't tried |
 | Uninstalling removes the settings, and songs that are only here are asked about | VERIFIED LOCALLY | `tools/setup-check.ps1`, `tools/settings-check.ps1 -Parts 9` |
 | Equalizer APO with one press | PARTLY VERIFIED | `tools/settings-check.ps1 -Parts 18` with a made-up installer. The real one needs an administrator and a restart, and wasn't run |
+| Equalizer APO installed by hand while Kelpline is open | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 18` |
+| Spotify's player ends with Kelpline, also from the Task Manager, and one that was left behind is taken over | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 2, 6`; unit tests in `kelp-windows/tied.rs`. The owner had one that played on without a window |
 | The equaliser for music files, without any setup | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 18`; unit tests in `kelp-files` measure each band |
 | "Log in with Spotify" as the one main button | VERIFIED LOCALLY | `tools/settings-check.ps1 -Parts 11, 12` with a made-up player |
 | Filling in Spotify's form for playlists | IMPLEMENTED - UNVERIFIED | `tools/settings-check.ps1 -Parts 17` with a copy of the form that has the same names. Never tried on Spotify's page, which needs the owner to sign in |
