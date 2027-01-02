@@ -11,8 +11,9 @@ param(
     # player up with one press, and renewing it; 7 the profile; 8 playing through
     # Spotify's own app, for which a stand-in is built from kelp-windows; 9 the Start menu;
     # 10 the welcome and music files; 11 Kelpline setting itself up; 17 bringing the
-    # playlists of an account here; 18 the equaliser: its setup, and for one's own files; 19 the quality; 20 the keyboard.
-    [int[]] $Parts = @(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)
+    # playlists of an account here; 18 the equaliser: its setup, and for one's own files; 19 the quality; 20 the keyboard;
+    # 21 a newer version taking the place of this one; 22 everything in one file.
+    [int[]] $Parts = @(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22)
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\common.ps1"
@@ -27,6 +28,8 @@ $through = 892, 736; $terms = 894, 720
 $own = 890, 236; $key = 620, 430
 # The first page without an account, and what "More ways" unfolds there.
 $ways = 357, 547; $bring = 870, 630
+# The button that updates Kelpline, on the home page, and the two for the file with everything.
+$renew = 380, 330; $keep = 758, 698; $back = 884, 698
 # Where things are in the welcome.
 $next = 1090, 745; $dark = 182, 230; $light = 318, 205; $compact = 258, 318; $folder = 889, 405
 $press = 220, 428; $logIn = 226, 505; $listen = 404, 505
@@ -211,6 +214,15 @@ if ($Parts -contains 2) {
         Test-That 'only one player is running' ($players.Count -eq 1)
         [KelpWindow]::Close($h)
         Test-That 'closing still ends everything' ((Test-Ended 5000) -and (Wait-Until { -not (Get-Process -Id $players[0].ProcessId -ErrorAction SilentlyContinue) } 2000))
+        Stop-Checked
+
+        # Ended from the Task Manager, Kelpline can't tidy up after itself any more.
+        Start-Checked -Size '1280x800' -OwnPlayer
+        $player = { Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)" | Where-Object ExecutablePath -like "$StandIns*" }
+        Test-That 'the player is there again' (Wait-Until { @(& $player).Count -eq 1 })
+        $left = @(& $player)[0].ProcessId
+        Stop-Process -Id $app.Id -Force -Confirm:$false
+        Test-That 'the player ends with Kelpline, however that ends' (Wait-Until { -not (Get-Process -Id $left -ErrorAction SilentlyContinue) } 3000)
     } finally { Stop-Checked }
 }
 
@@ -313,6 +325,15 @@ if ($Parts -contains 6) {
         Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ soloist = "$made\soloist.exe" }
         Test-That 'a downloaded player is taken in' ((Test-Told '"get_queue"') -and (Test-Saved { param($s) $s.soloist -eq $copy }) -and (Test-Path $copy))
         [KelpWindow]::Close($h); [void](Test-Ended 5000)
+        Stop-Checked
+
+        # Versions before 5 could leave one behind, which then played on without a window.
+        $running = { @(Get-Process soloist -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $copy }) }
+        Start-Checked -Size '1280x800' -Settings @{ soloist = $copy } -LeftOver $copy
+        Test-That 'a player that was left behind is used' ((Test-Told '"get_queue"') -and (& $running).Count -eq 1)
+        [KelpWindow]::Close($h)
+        Test-That 'and ends with Kelpline this time' ((Test-Ended 5000) -and (Wait-Until { (& $running).Count -eq 0 } 3000))
+        & $running | Stop-Process -Force -Confirm:$false
         Stop-Checked
 
         # Without the player's file on Spotify's side, what played before goes on.
@@ -723,7 +744,7 @@ if ($Parts -contains 17) {
     # entry, signing in for it and agreeing to it are all made up.
     $first = @{ KELPLINE_CHECK_API = 'http://127.0.0.1:9/v1/'; KELPLINE_CHECK_SITE = '{site}'; KELPLINE_CHECK_ABOUT = '{site}/oembed'; KELPLINE_CHECK_ACCOUNT = '{site}/v1/' }
     try {
-        Remove-Item "$WorkDir\Kelpline\browser", "$WorkDir\Kelpline\library.json" -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+        Remove-Item "$WorkDir\Kelpline\browser", "$WorkDir\Kelpline\library.json", "$WorkDir\entry" -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
         Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ soloist = $null } -Environment $first
         Start-Sleep -Milliseconds 2600; Save-Shot 'bring-ways'
         Push-Click $ways[0] $ways[1] 700; Save-Shot 'bring-more-ways'
@@ -739,6 +760,15 @@ if ($Parts -contains 17) {
         Test-That 'after agreeing the playlists are asked for' (Wait-Until { (Read-Log "$WorkDir\requests.log") -match 'GET /v1/me/playlists' } 8000)
         Start-Sleep -Milliseconds 1500; Save-Shot 'bring-done'
         Test-That 'and whole songs play from now on' (Test-Saved { param($s) $s.signed_in -and $s.small_player })
+        [KelpWindow]::Close($h); [void](Test-Ended 5000); Stop-Checked
+
+        # Whoever has an entry from another device only signs in.
+        Remove-Item "$WorkDir\Kelpline\browser", "$WorkDir\Kelpline\library.json" -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+        [IO.File]::WriteAllText("$WorkDir\entry", 'x')
+        Start-Checked -Size '1280x800' -OwnPlayer -Settings @{ soloist = $null } -Environment $first
+        Start-Sleep -Milliseconds 2600; Push-Click $ways[0] $ways[1] 700; Push-Click $bring[0] $bring[1] 300
+        Test-That 'an entry that is there already is found' (Wait-Until { (Read-Log "$WorkDir\requests.log") -match 'GET /authorize\?client_id=fedcba9876543210fedcba9876543210&' } 20000)
+        Test-That 'without the form for a new one' ((Read-Log "$WorkDir\requests.log") -notmatch 'GET /dashboard/create')
         [KelpWindow]::Close($h); [void](Test-Ended 5000)
     } finally { Stop-Checked }
 }
@@ -757,6 +787,15 @@ if ($Parts -contains 18) {
         Start-Sleep -Milliseconds 900; Save-Shot 'set-up'
         Push-Click $bass[0] $bass[1] 500; Save-Shot 'set-up-bass'
         Test-That 'and it works at once' (Wait-Until { (Read-Log "$made\kelpline.txt") -match 'GraphicEQ: 31 6; 62 5' })
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+        Stop-Checked
+
+        # Whoever installs Equalizer APO by hand has nothing else to do.
+        Remove-Item $made -Recurse -Force -Confirm:$false
+        Start-Checked -Size '1280x800' -Settings @{ linked = $true; sound = @{ equaliser = $true; bands = @(7, 5, 0, 0, 0, 0, 0, 0, 0, 0) } } -Environment @{ KELPLINE_CHECK_BOOST = $made }
+        Start-Sleep -Milliseconds 1500
+        New-Item -ItemType Directory $made | Out-Null
+        Test-That 'installed by hand, it works without another press' (Wait-Until { (Read-Log "$made\kelpline.txt") -match 'GraphicEQ: 31 7; 62 5' } 30000)
         [KelpWindow]::Close($h); [void](Test-Ended 5000)
         Stop-Checked
 
@@ -833,5 +872,54 @@ if ($Parts -contains 20) {
         Test-That 'the search scrolls to what it found' ((Compare-Lit 'style-top' 'style-sought' 680 370 960) -gt 1000)
         [KelpWindow]::Close($h); [void](Test-Ended 5000)
     } finally { Stop-Checked }
+}
+if ($Parts -contains 21) {
+    # The app exchanges its own file, so it gets one that may be exchanged.
+    $given = $Exe; $own = "$WorkDir\own\Kelpline.exe"; $release = "$WorkDir\release\Kelpline.exe"
+    try {
+        New-Item -ItemType Directory -Force (Split-Path $own), (Split-Path $release) | Out-Null
+        Copy-Item $given $own -Force; Copy-Item $given $release -Force
+        # The new one is the same program with a few bytes more, which harm nothing.
+        $end = [IO.File]::Open($release, 'Append'); $end.Write([byte[]](1..16), 0, 16); $end.Dispose()
+        $Exe = $own
+        Start-Checked -Environment @{ KELPLINE_CHECK_UPDATE = '{site}/release' }
+        Save-Shot 'renew-before'
+        Test-That 'a newer version is looked for by itself' (Wait-Until { (Read-Log "$WorkDir\requests.log") -match 'GET /release ' } 20000)
+        Test-That 'and is offered on the home page' (Wait-Until { Start-Sleep -Milliseconds 700; Save-Shot 'renew-card'; (Compare-Lit 'renew-before' 'renew-card') -gt 1500 } 30000)
+        Push-Click $renew[0] $renew[1] 300
+        Test-That 'the old version ends' (Test-Ended 40000)
+        Test-That 'and its file is the new one' ((Get-FileHash $own).Hash -eq (Get-FileHash $release).Hash)
+        $next = { Get-Process Kelpline -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $own } }
+        Test-That 'which opens by itself' (Wait-Until { & $next } 10000)
+        $script:app = & $next | Select-Object -First 1; [void]$script:app.Handle; $script:started += $script:app
+        Test-That 'has a window' (Wait-Until { [KelpWindow]::Find($script:app.Id) -ne [IntPtr]::Zero } 20000)
+        $script:h = [KelpWindow]::Find($script:app.Id); [KelpWindow]::SendBack($script:h); [KelpWindow]::Activate($script:h, $true)
+        Test-That 'and leaves nothing of the old one behind' (Wait-Until { -not (Test-Path "$WorkDir\own\Kelpline.old") -and -not (Test-Path "$WorkDir\Kelpline\update") } 10000)
+        Test-That 'what is new in it is kept for its first start' ((Read-Settings).renewed.version -eq '9.1.0')
+        [KelpWindow]::Close($h); [void](Test-Ended 8000)
+    } finally {
+        $Exe = $given; Stop-Checked
+        Remove-Item (Split-Path $own), (Split-Path $release) -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+    }
+}
+if ($Parts -contains 22) {
+    $kept = "$WorkDir\kept.json"
+    try {
+        Remove-Item $kept -ErrorAction SilentlyContinue
+        $look = @{ skin = 'neon'; corners = 40 }
+        Start-Checked -Size '1280x1000' -Settings @{ look = $look; habits = @{ skip_explicit = $true; words_early_ms = 300 } } -Environment @{ KELPLINE_CHECK_SAVED = $kept; KELPLINE_CHECK_CHOSEN = $kept }
+        [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 500
+        Push-Click $start[0] $start[1] 900; Save-Shot 'keepsake'
+        Push-Click $keep[0] $keep[1] 600
+        Test-That 'everything goes into one file' (Wait-Until { (Test-Path $kept) -and ([IO.File]::ReadAllText($kept) | ConvertFrom-Json).words_early -eq 300 })
+        [KelpWindow]::Close($h); [void](Test-Ended 5000); Stop-Checked
+        Start-Checked -Size '1280x1000' -Environment @{ KELPLINE_CHECK_SAVED = $kept; KELPLINE_CHECK_CHOSEN = $kept }
+        [KelpWindow]::Key($h, 0xBC, $true); Start-Sleep -Milliseconds 500
+        Push-Click $start[0] $start[1] 900
+        Push-Click $back[0] $back[1] 600
+        Test-That 'and comes back from it' (Test-Saved { param($s) $s.habits.skip_explicit -and $s.habits.words_early_ms -eq 300 -and $s.look.corners -eq 40 -and $s.look.skin -eq 'neon' })
+        Save-Shot 'keepsake-back'
+        [KelpWindow]::Close($h); [void](Test-Ended 5000)
+    } finally { Stop-Checked; Remove-Item $kept -ErrorAction SilentlyContinue }
 }
 exit $failed

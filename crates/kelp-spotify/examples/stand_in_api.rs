@@ -18,6 +18,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use url::Url;
 
 const TRACKS: usize = 120;
@@ -573,6 +574,32 @@ fn serve(mut stream: TcpStream, port: u16, dir: &Path, log: &Mutex<File>) -> std
             Ok(zip) => ("200 OK", "application/zip", zip),
             Err(_) => ("404 Not Found", "text/plain", Vec::new()),
         }
+    } else if let Some(name) = url.path().strip_prefix("/release") {
+        // A made-up GitHub, whose newest release has the files that a check has put there.
+        let folder = dir.join("release");
+        match name.trim_start_matches('/') {
+            "" => {
+                let files = fs::read_dir(&folder).into_iter().flatten().flatten();
+                let asset = |file: fs::DirEntry| {
+                    let name = file.file_name().to_string_lossy().into_owned();
+                    let whole = fs::read(file.path()).unwrap_or_default();
+                    let hash: String = Sha256::digest(&whole)
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect();
+                    json!({"name": name, "size": whole.len(), "digest": format!("sha256:{hash}"),
+                        "browser_download_url": format!("http://127.0.0.1:{port}/release/{name}")})
+                };
+                let told = json!({"tag_name": "v9.1.0", "html_url": "https://example.org/release",
+                    "body": "One **press** for all of it.\n\n### New\n- The first new thing\n- The second one, with `Tab`\n- A third one\n- And a fourth",
+                    "assets": files.map(asset).collect::<Vec<_>>()});
+                ("200 OK", "application/json", told.to_string().into_bytes())
+            }
+            name => match fs::read(folder.join(name)) {
+                Ok(file) => ("200 OK", "application/octet-stream", file),
+                Err(_) => ("404 Not Found", "text/plain", Vec::new()),
+            },
+        }
     } else if url.path().starts_with("/embed/") {
         let script = include_str!("stand_in_embed.js");
         let page = format!("<!doctype html><title>Stand-in</title><body><script>{script}</script>");
@@ -623,7 +650,13 @@ fn serve(mut stream: TcpStream, port: u16, dir: &Path, log: &Mutex<File>) -> std
         // shows the list of their entries.
         let page = match (cookies.contains("someone=here"), url.path()) {
             (false, _) => "<!doctype html><script>location.href = '/login?to=dashboard'</script>",
-            (true, "/dashboard") => "<!doctype html><title>Stand-in</title>A list of entries",
+            // Someone who has made an entry before, on another device. The list draws itself late.
+            (true, "/dashboard") if dir.join("entry").exists() => {
+                "<!doctype html><title>Stand-in</title>A list of entries <button>Create app</button><div id=all></div><script>setTimeout(() => { document.getElementById('all').innerHTML = '<div><a href=\"/dashboard/ffffffffffffffffffffffffffffffff\"></a><p>Something else</p></div><div><a href=\"/dashboard/fedcba9876543210fedcba9876543210\"></a><p>Kelpline</p><p>For me</p></div>'; }, 900)</script>"
+            }
+            (true, "/dashboard") => {
+                "<!doctype html><title>Stand-in</title>A list of entries <button>Create app</button>"
+            }
             (true, _) => include_str!("stand_in_dashboard.html"),
         };
         ("200 OK", "text/html", page.as_bytes().to_vec())

@@ -33,7 +33,8 @@ add.onclick = () => {
 // The user reads for a moment, then ticks the terms and presses Save.
 setTimeout(() => {
   const told = { ...kept, uris, web: web.checked, terms: terms.checked };
-  fetch('/pressed/made-' + encodeURIComponent(JSON.stringify(told)));
-  history.pushState({}, '', '/dashboard/0123456789abcdef0123456789abcdef');
+  // Kelpline closes the page as soon as it sees the new address.
+  fetch('/pressed/made-' + encodeURIComponent(JSON.stringify(told)))
+    .finally(() => history.pushState({}, '', '/dashboard/0123456789abcdef0123456789abcdef'));
 }, 3500);
 </script>

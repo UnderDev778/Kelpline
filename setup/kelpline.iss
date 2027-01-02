@@ -59,14 +59,15 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "Licence.txt"; Flags: ignoreve
 Type: files; Name: "{app}\Kelpline.old"
 Type: files; Name: "{app}\Kelpline.new"
 
+; An update leaves everything as the user has set it since: only what is there is written again.
 ; The same names as in install.rs, so that Kelpline's settings can switch them later.
 #ifndef Check
 [Icons]
-Name: "{userprograms}\Kelpline"; Filename: "{app}\Kelpline.exe"; Comment: "Music player"
-Name: "{userdesktop}\Kelpline"; Filename: "{app}\Kelpline.exe"; Comment: "Music player"; Tasks: desktopicon
+Name: "{userprograms}\Kelpline"; Filename: "{app}\Kelpline.exe"; Comment: "Music player"; Check: IsWanted('{userprograms}\Kelpline.lnk')
+Name: "{userdesktop}\Kelpline"; Filename: "{app}\Kelpline.exe"; Comment: "Music player"; Tasks: desktopicon; Check: IsWanted('{userdesktop}\Kelpline.lnk')
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Kelpline"; ValueData: """{app}\Kelpline.exe"" --with-windows"; Tasks: withwindows
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Kelpline"; ValueData: """{app}\Kelpline.exe"" --with-windows"; Tasks: withwindows; Check: not IsUpdate
 ; A Kelpline that put itself here before had its own line in Windows' list of apps.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kelpline"; Flags: deletekey dontcreatekey
 
@@ -74,7 +75,22 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kelplin
 Filename: "{app}\Kelpline.exe"; Description: "Open Kelpline"; Flags: postinstall nowait skipifsilent
 #endif
 
+; After an update that Kelpline has begun by itself, it opens again.
+[Run]
+Filename: "{app}\Kelpline.exe"; Flags: nowait skipifnotsilent; Check: IsUpdate
+
 [Code]
+// Whether Kelpline itself has started this setup, to get a newer version.
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+function IsWanted(Link: String): Boolean;
+begin
+  Result := not IsUpdate or FileExists(ExpandConstant(Link));
+end;
+
 // Kelpline knows best what it has kept, so it takes that away itself.
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var

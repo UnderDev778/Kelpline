@@ -15,7 +15,7 @@
 mod window;
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
@@ -193,8 +193,6 @@ struct Site {
     view: WebView,
     host: Host,
     errand: Errand,
-    /// Whether they were sent on to the empty form since they last signed in.
-    led: Rc<Cell<bool>>,
 }
 
 /// What was asked about, and what Spotify said.
@@ -565,8 +563,6 @@ impl Player<'_> {
         self.site = None;
         let host = Host::new(self.parent)?;
         let words = self.words.clone();
-        let led = Rc::new(Cell::new(true));
-        let signs_in = led.clone();
         let (first, signing_in) = (page_for(&errand), errand == Errand::SignIn);
         let agreeing = matches!(errand, Errand::Agree(_));
         let mut site = WebViewBuilder::new_with_web_context(&mut self.context)
@@ -577,9 +573,6 @@ impl Player<'_> {
                     // Nothing of the website itself is needed.
                     words.borrow_mut().push(Word::SignedIn);
                     return false;
-                }
-                if address.starts_with("https://accounts.spotify.com/") {
-                    signs_in.set(false);
                 }
                 // The answer comes back to Kelpline, which listens on this PC.
                 let local = agreeing || cfg!(feature = "screen-check");
@@ -599,7 +592,6 @@ impl Player<'_> {
             view: site.build(&host).map_err(browser_problem)?,
             host,
             errand,
-            led,
         });
         Ok(())
     }
@@ -616,11 +608,6 @@ impl Player<'_> {
             // It is told once. Kelpline goes on to the next page by itself.
             self.site = None;
             return (self.tell)(Heard::Made(id));
-        }
-        // After signing in Spotify shows the list of entries, and not the form. Whoever
-        // goes back to the list from there wants one that they have already.
-        if is_list(&address) && !site.led.replace(true) {
-            let _ = site.view.load_url(&page_for(&Errand::MakeApp));
         }
         true
     }
@@ -845,7 +832,7 @@ fn page_for(errand: &Errand) -> String {
     if let Ok(site) = std::env::var("KELPLINE_CHECK_SITE") {
         return match errand {
             Errand::SignIn => site + "/login",
-            Errand::MakeApp => site + "/dashboard/create",
+            Errand::MakeApp => site + "/dashboard",
             Errand::Agree(address) => address.replace(
                 "https://accounts.spotify.com/authorize",
                 &(site + "/authorize"),
@@ -854,19 +841,24 @@ fn page_for(errand: &Errand) -> String {
     }
     match errand {
         Errand::SignIn => SIGN_IN.to_owned(),
-        Errand::MakeApp => format!("{DASHBOARD}/create"),
+        Errand::MakeApp => DASHBOARD.to_owned(),
         Errand::Agree(address) => address.clone(),
     }
 }
 
-/// What fills in the form for an entry. Spotify's terms and the button stay the user's.
+/// What finds or fills in an entry. Agreeing to Spotify's terms stays with the user. The
+/// phone app uses the same entry, so it is made for both.
 fn form_filler() -> String {
-    let form = page_for(&Errand::MakeApp);
+    let list = page_for(&Errand::MakeApp);
+    let turn = SystemTime::now().duration_since(UNIX_EPOCH);
     let words = serde_json::json!({
-        "form": form,
+        "form": format!("{list}/create"),
+        "list": list,
         "name": "Kelpline",
-        "description": "Shows my playlists in Kelpline on my PC.",
+        "description": "Plays my music in Kelpline, for me only.",
         "redirect": REGISTERED_REDIRECT,
+        "kinds": ["Web API", "Web Playback SDK"],
+        "turn": turn.map_or(0, |t| t.as_millis() as u64),
     });
     format!("({FILL_IN})({words});")
 }
@@ -877,11 +869,6 @@ fn made_at(address: &str) -> Option<&str> {
     let id = rest.split(['/', '?', '#']).next()?;
     let plain = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
     (id.len() == 32 && id.bytes().all(plain)).then_some(id)
-}
-
-fn is_list(address: &str) -> bool {
-    let rest = address.strip_prefix(DASHBOARD);
-    rest.is_some_and(|rest| matches!(rest.split(['?', '#']).next(), Some("" | "/")))
 }
 
 /// Spotify's player with this in it. Without anything it is what all of them begin with.
@@ -1032,8 +1019,6 @@ mod tests {
         ] {
             assert_eq!(made_at(&other), None, "{other}");
         }
-        assert!(is_list(DASHBOARD) && is_list(&format!("{DASHBOARD}/?from=login")));
-        assert!(!is_list(&format!("{DASHBOARD}/create")));
     }
 
     #[test]
@@ -1042,7 +1027,7 @@ mod tests {
         assert!(script.contains(REGISTERED_REDIRECT));
         assert!(script.contains("https://developer.spotify.com/dashboard/create"));
         // Agreeing and saving stay with the user.
-        assert!(!script.contains("submit"));
+        assert!(!script.contains("submit") && !script.contains("'Save'"));
     }
 
     #[test]

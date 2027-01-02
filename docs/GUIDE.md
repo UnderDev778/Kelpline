@@ -4,6 +4,8 @@
 - [Log in with Spotify](#log-in-with-spotify)
 - [Bring your playlists](#bring-your-playlists)
 - [With Spotify's app](#with-spotifys-app)
+- [Newer versions](#newer-versions)
+- [Take everything along](#take-everything-along)
 - [Lossless](#lossless)
 - [Louder, and the equaliser](#louder-and-the-equaliser)
 - [Make it look different](#make-it-look-different)
@@ -20,6 +22,10 @@ at every start, and **Look again** does so at once.
 Songs are named by their tags, or by the file when there are none (`Artist - Title.mp3`).
 A cover comes from the song's file or from a picture beside it named `cover.jpg`,
 `folder.jpg` or `front.jpg`.
+
+Songs that say how loud they are in their tags (ReplayGain) play as loud as each other. You can
+switch that off under **Settings > Sound**. If a file `Song.lrc` lies beside `Song.mp3`, the
+lyrics page shows its words, and otherwise those in the tags of the song.
 
 ## Log in with Spotify
 
@@ -46,11 +52,13 @@ to people with Premium, and wants a form for it.
 
 1. Under **More ways**, press **Bring them here** beside **Spotify, with my playlists**.
    Spotify's page opens inside Kelpline.
-2. Sign in. Kelpline fills in the name, the description and the address, and ticks **Web
-   API**.
-3. Read Spotify's terms, tick them if you agree, and press **Save**. Kelpline never does
-   that for you.
+2. Sign in. If you have used Kelpline on another PC or on your phone, it finds the entry that
+   is there, and goes on with step 4.
+3. The first time, Kelpline fills in Spotify's form. Read Spotify's terms, tick them if you
+   agree, and press **Save**. Kelpline never does that for you.
 4. Press **Agree** on the page after that.
+
+A sign-in lasts half a year. After that Spotify wants to see you once more.
 
 **In your own browser instead**, for example to sign in with Google: press the button for
 your browser over Spotify's page. Name and description can be anything. Click into
@@ -121,6 +129,21 @@ and style** and **Layout**, and each group has **Undo changes here**. Keep the r
 **Your looks**, or share it as text.
 
 To find a setting, type into **Find a setting**, for example "vinyl" or "louder".
+
+## Newer versions
+
+Once a day Kelpline asks GitHub whether there is a newer version. If there is, the home page
+says so, and **Update** does all of it: Kelpline downloads it, compares it with the fingerprint
+that GitHub has, closes for a moment and opens again. **Not now** puts that version off. You can
+also look under **Settings > About**, and switch the daily question off there.
+
+## Take everything along
+
+**Settings > Window and start > Save everything** writes your playlists and liked songs in
+Kelpline, your looks, the equaliser and your habits into one file. **Bring back** reads it again,
+here, on another PC or in Kelpline on your phone. Songs and playlists that are there already stay,
+and the settings become those of the file. Your sign-in is never in it, and neither are your music
+files.
 
 ## Build it yourself
 

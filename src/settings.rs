@@ -31,6 +31,7 @@ pub struct Settings {
     pub habits: Habits,
     pub window: Option<Spot>,
     pub last: Option<Last>,
+    pub renewed: Renewed,
 }
 
 macro_rules! choices {
@@ -922,6 +923,23 @@ pub struct Habits {
     pub blocked: Vec<Blocked>,
     /// How much earlier lyrics are shown, in milliseconds.
     pub words_early_ms: i32,
+    /// Whether Kelpline looks for newer versions by itself, once a day.
+    pub updates: bool,
+    /// Whether files that say how loud they are play as loud as each other.
+    pub even: bool,
+}
+
+/// What is known about versions of Kelpline.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Renewed {
+    /// When it was last looked for a newer one, in seconds since 1970.
+    pub looked: u64,
+    /// The one that the user doesn't want to be asked about again.
+    pub later: String,
+    /// The one that was downloaded to take the place of this one, with what is new in it.
+    pub version: String,
+    pub notes: String,
 }
 
 impl Default for Habits {
@@ -933,6 +951,8 @@ impl Default for Habits {
             skip_explicit: false,
             blocked: Vec::new(),
             words_early_ms: 0,
+            updates: true,
+            even: true,
         }
     }
 }

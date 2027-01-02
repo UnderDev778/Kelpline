@@ -172,6 +172,7 @@ async fn tidy(this: gpui::WeakEntity<Stage>, cx: &mut gpui::AsyncApp) {
         // The covers that came since the last look are on the graphics card by now.
         let done = this.update(cx, |this, cx| {
             this.shell.read(cx).pictures.borrow_mut().rest();
+            this.shell.update(cx, |shell, cx| shell.notice_booster(cx));
         });
         if done.is_err() {
             return;

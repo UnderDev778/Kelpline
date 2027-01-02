@@ -6,6 +6,7 @@ pub mod official;
 pub mod running;
 pub mod selector;
 pub mod shortcut;
+pub mod tied;
 pub mod volume;
 
 use windows::Win32::{

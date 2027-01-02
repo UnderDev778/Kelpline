@@ -39,6 +39,17 @@ pub fn copy(text: String, cx: &App) {
     }
 }
 
+/// Asks where a new file should go, in Windows' own window.
+pub async fn place_for(name: String, cx: &mut AsyncApp) -> Option<PathBuf> {
+    if let Some(place) = file_for("SAVED") {
+        return Some(place);
+    }
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let documents = home.unwrap_or_default().join("Documents");
+    let asked = cx.update(|cx| cx.prompt_for_new_path(&documents, Some(&name)));
+    asked.await.ok()?.ok()?
+}
+
 /// Asks for files or folders in Windows' own window.
 pub async fn choose(options: PathPromptOptions, cx: &mut AsyncApp) -> Vec<PathBuf> {
     if let Some(chosen) = file_for("CHOSEN") {

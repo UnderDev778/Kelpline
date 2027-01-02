@@ -32,8 +32,9 @@ pub(super) struct Files {
     /// Tells the newest look from one that began earlier.
     turn: u64,
     player: Option<mpsc::Sender<Ask>>,
-    /// How the player was last told to sound.
+    /// How the player was last told to sound, and whether songs are as loud as each other.
     tone: Tone,
+    even: bool,
 }
 
 /// Whether this list is made of files.
@@ -54,6 +55,13 @@ impl Files {
     fn ask(&self, ask: Ask) {
         if let Some(player) = &self.player {
             let _ = player.send(ask);
+        }
+    }
+
+    pub fn even(&mut self, even: bool) {
+        if self.player.is_some() && self.even != even {
+            self.even = even;
+            self.ask(Ask::Even(even));
         }
     }
 
@@ -215,6 +223,7 @@ impl Shell {
             });
         });
         self.files.player = Some(asks);
+        self.files.even(self.settings.habits.even);
         cx.spawn(async move |this, cx| {
             while let Ok(event) = events.recv().await {
                 if this

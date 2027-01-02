@@ -175,6 +175,11 @@ impl Player {
         }
     }
 
+    /// The number of the player's process, if this has started it.
+    pub fn process(&self) -> Option<u32> {
+        self._process.as_ref().map(|process| process.0.id())
+    }
+
     /// Passes messages both ways until the command sender is dropped, `on_event`
     /// returns false, or the connection fails.
     pub fn run(

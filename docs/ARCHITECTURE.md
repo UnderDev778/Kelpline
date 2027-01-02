@@ -10,6 +10,7 @@ One Cargo workspace.
 | `kelp-loud` | The part that Equalizer APO loads to make music louder without distorting; `kelp-sound` builds it and carries it | Everything |
 | `kelp-files` | Finding music files, their tags and covers, and playing them | GPUI |
 | `kelp-embed` | Spotify's small web player and its website, in web views inside the window | GPUI |
+| `kelp-update` | Finding a newer version on GitHub, downloading it and comparing its SHA-256 | GPUI |
 | `kelp-windows` | Following Spotify's own app through Windows' media controls, its volume, shortcuts, asking Windows for an administrator, the window for Equalizer APO's outputs | GPUI |
 | `tools/make-icon` | Draws the icon from the logo; not part of the app | - |
 
@@ -39,6 +40,8 @@ An open player without Spotify would be an app of its own that leaves
 | `shell/files.rs` | Music files beside Spotify |
 | `shell/small.rs` | Listening without a key: the small player's place, signing in, the library on this PC |
 | `shell/scroll.rs` | The handle beside long lists |
+| `shell/renew.rs` | Newer versions: the card on the home page and the settings for it |
+| `shell/keepsake.rs` | Everything in one file, the same as in the phone app |
 | `shell/terms.rs` | The terms and privacy notes from `docs/` |
 | `shell/queue.rs` | Adding to the queue, and its page |
 | `shell/tuner.rs` | The equaliser over the page |
@@ -77,6 +80,11 @@ because Spotify doesn't let others pass it on. It is bound to 127.0.0.1 and stop
 when Kelpline closes. Its socket has no authentication, so any local process can control it.
 This is a known limitation.
 
+A job object of Windows' holds it to Kelpline (`kelp-windows/tied.rs`), so it also ends when
+Kelpline crashes or is ended from the Task Manager. Versions before 5 could leave one behind
+that played on without a window. Such a player, in Kelpline's own folder and with nobody that
+started it, is taken over by the next Kelpline, and its memory is looked after as well.
+
 Soloist has no option for the quality. It reads it from `settings/prefs` in its data folder
 when it starts, and more specific files for each account count more. Spotify documents none of
 this, so it can end with any version. `soloist/quality.rs` writes it before a start, and only if
@@ -100,6 +108,16 @@ nothing can be taken out, so Kelpline doesn't offer that.
 Soloist is only there for lossless. `shell/quality.rs`, in **Settings > Sound**, is the one place
 that leads to its setup (`shell/welcome.rs`, `Assist`). Everywhere else the way in is the small
 player, which needs no key.
+
+## Newer versions
+
+A release on GitHub has two files for Windows, and Kelpline takes the one that fits
+(`install::Renews`). If the setup put it there, the new setup is started with `/SILENT /UPDATE=1`
+and Kelpline quits. The setup leaves the shortcuts as they are and opens Kelpline again. Otherwise
+the file is exchanged: a program that runs can't be written over, but it can be renamed. The new
+one is started with `--after` and the number of the old process, waits until that has ended, and
+removes what is left of it. A file is only used if its SHA-256 is the one that GitHub tells.
+Neither is signed, so this trusts GitHub and the account that releases there.
 
 ## Without a key
 
@@ -199,6 +217,10 @@ The own player isn't listened to until it says that it plays again.
 - APO's installer opens its window for choosing the outputs even when it is silent.
   `kelp-windows/selector.rs` ticks the user's output there. If that doesn't work, the window
   stays open for the user.
+- While there is no Equalizer APO, Kelpline looks for it again every few seconds, so one that is
+  installed by hand works without starting Kelpline again.
+- A build with `screen-check` never looks for the real Equalizer APO, and only says that it is
+  for tests when somebody opens it by hand.
 
 ## Spotify's page for making an entry
 

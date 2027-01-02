@@ -43,6 +43,8 @@ pub enum Ask {
     Jump(usize),
     /// How it should sound, from now on.
     Tone(Tone),
+    /// Whether songs that say how loud they are play as loud as each other.
+    Even(bool),
 }
 
 /// How often the end of a song is looked for while it plays.
@@ -113,6 +115,9 @@ struct Playing {
     paused: bool,
     rested: Option<Instant>,
     volume: u8,
+    even: bool,
+    /// How much the current song is turned down for that.
+    level: f32,
     tone: Arc<Wish>,
     lost: Arc<AtomicBool>,
 }
@@ -134,6 +139,8 @@ pub fn run(
         paused: true,
         rested: None,
         volume,
+        even: false,
+        level: 1.0,
         tone: Arc::default(),
         lost: Arc::default(),
     };
@@ -188,6 +195,12 @@ impl Playing {
                 self.tone.set(tone);
                 Ok(())
             }
+            Ask::Even(even) => {
+                self.even = even;
+                self.find_level();
+                self.set_volume();
+                Ok(())
+            }
             Ask::Command(command) => self.command(command),
         }
     }
@@ -233,13 +246,22 @@ impl Playing {
             }
             Command::SetVolume { volume } => {
                 self.volume = volume.percent();
-                if let Some(output) = &self.output {
-                    output.player.set_volume(loudness(self.volume));
-                }
+                self.set_volume();
             }
             _ => {}
         }
         Ok(())
+    }
+
+    fn set_volume(&self) {
+        if let Some(output) = &self.output {
+            output.player.set_volume(loudness(self.volume) * self.level);
+        }
+    }
+
+    fn find_level(&mut self) {
+        let song = self.song.as_ref().filter(|_| self.even);
+        self.level = song.map_or(1.0, |song| crate::level_of(&song.path));
     }
 
     fn begin(&mut self, song: Option<Arc<FileSong>>, at: Duration) -> Result<(), String> {
@@ -248,6 +270,7 @@ impl Playing {
         }
         self.song = song;
         self.paused = false;
+        self.find_level();
         self.load(at)
     }
 
@@ -289,7 +312,7 @@ impl Playing {
         self.lost.store(false, Ordering::Relaxed);
         let output = Output::open(self.lost.clone())
             .map_err(|_| "There is no sound output to play to.".to_owned())?;
-        output.player.set_volume(loudness(self.volume));
+        output.player.set_volume(loudness(self.volume) * self.level);
         // Held until it is at its place, or the start would be heard.
         output.player.pause();
         output.player.append(Shaped::new(sound, self.tone.clone()));

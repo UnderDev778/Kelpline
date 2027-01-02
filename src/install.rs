@@ -172,6 +172,93 @@ fn put(own: &Path, places: &Places) -> io::Result<()> {
     Ok(())
 }
 
+/// How this Kelpline gets a newer version of itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Renews {
+    /// The setup put it here, and does it again.
+    Setup,
+    /// It is a file that somebody has put somewhere, which is exchanged.
+    File,
+}
+
+impl Renews {
+    pub fn find() -> Self {
+        match env::current_exe().is_ok_and(|own| from_setup(&own)) {
+            true => Self::Setup,
+            false => Self::File,
+        }
+    }
+
+    /// How the name of its file in a release ends.
+    pub fn ending(self) -> &'static str {
+        match self {
+            Self::Setup => "-setup.exe",
+            Self::File => "Kelpline.exe",
+        }
+    }
+}
+
+/// What a new version gets from the old one, so that it waits until that has ended.
+pub const AFTER: &str = "--after";
+
+/// Puts the new version in place of this one and starts it. This one has to end right after.
+pub fn renew(file: &Path, how: Renews) -> Result<(), String> {
+    if how == Renews::Setup {
+        // It opens Kelpline again once it is done. If something is in its way it says so.
+        let mut setup = std::process::Command::new(file);
+        setup.args(["/SILENT", "/NORESTART", "/SP-", "/UPDATE=1"]);
+        let begun = setup.spawn();
+        return begun
+            .map(drop)
+            .map_err(|e| format!("The setup can't be opened: {e}"));
+    }
+    let own = env::current_exe().map_err(|e| e.to_string())?;
+    exchange(file, &own).map_err(|e| {
+        format!("Kelpline can't change its own file ({e}). Download the new version from its page.")
+    })?;
+    let mut new = std::process::Command::new(&own);
+    let begun = new.args([AFTER, &std::process::id().to_string()]).spawn();
+    begun.map(drop).map_err(|e| {
+        // Back to the one that works.
+        let _ = fs::remove_file(&own);
+        let _ = fs::rename(own.with_extension("old"), &own);
+        format!("The new version can't be opened: {e}")
+    })
+}
+
+/// A program that runs can't be written over, but it can be moved aside.
+fn exchange(file: &Path, own: &Path) -> io::Result<()> {
+    let (new, old) = (own.with_extension("new"), own.with_extension("old"));
+    fs::copy(file, &new)?;
+    let _ = fs::remove_file(&old);
+    fs::rename(own, &old).and_then(|()| {
+        fs::rename(&new, own).inspect_err(|_| {
+            let _ = fs::rename(&old, own);
+        })
+    })
+}
+
+/// Removes what an update has left behind. `after_one` tells that this start is the end of
+/// one. Otherwise only what is old is removed, as another Kelpline may be at it just now.
+pub fn tidy(after_one: bool) {
+    if after_one && let Ok(own) = env::current_exe() {
+        for left in ["old", "new"] {
+            let _ = fs::remove_file(own.with_extension(left));
+        }
+    }
+    let Some(folder) = crate::settings::beside_settings(NEW_VERSIONS) else {
+        return;
+    };
+    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+    let changed = fs::metadata(&folder).and_then(|about| about.modified());
+    if after_one || changed.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > DAY)) {
+        let _ = fs::remove_dir_all(folder);
+    }
+}
+
+/// The folder that new versions are downloaded to.
+pub const NEW_VERSIONS: &str = "update";
+
 /// Kelpline's setup has its own line in that list, and its own way to remove it all.
 fn from_setup(program: &Path) -> bool {
     program.with_file_name("unins000.exe").exists()
@@ -297,6 +384,27 @@ fn remove_program(places: &Places) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_is_exchanged_for_a_newer_one() {
+        let folder = env::temp_dir().join(format!("kelp-renew-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (own, new) = (folder.join("Kelpline.exe"), folder.join("download"));
+        fs::write(&own, "one").unwrap();
+        fs::write(&new, "two").unwrap();
+        // One that an earlier update has left.
+        fs::write(folder.join("Kelpline.old"), "zero").unwrap();
+        exchange(&new, &own).unwrap();
+        assert_eq!(fs::read_to_string(&own).unwrap(), "two");
+        assert_eq!(
+            fs::read_to_string(folder.join("Kelpline.old")).unwrap(),
+            "one"
+        );
+        // Without a new one everything stays as it is.
+        assert!(exchange(&folder.join("nothing"), &own).is_err());
+        assert_eq!(fs::read_to_string(&own).unwrap(), "two");
+        fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn removing_leaves_nothing_but_music_that_is_to_be_kept() {

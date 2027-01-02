@@ -312,10 +312,17 @@ impl Shell {
             running: self.verses.running,
             ..Verses::default()
         };
+        // What lies with the user's own file is what they want to see.
+        let file = self.files.library.song(&song).map(|s| s.path.clone());
         cx.spawn(async move |this, cx| {
-            let found = cx
-                .background_spawn(async move { lyrics::find(&artist, &name, &album, length) })
-                .await;
+            let look = async move {
+                let own = file.and_then(|file| kelp_files::words_of(&file));
+                match own.and_then(|own| lyrics::from_text(&own)) {
+                    Some(own) => Ok(Some(own)),
+                    None => lyrics::find(&artist, &name, &album, length),
+                }
+            };
+            let found = cx.background_spawn(look).await;
             this.update(cx, |this, cx| {
                 if this.verses.song != song {
                     return;

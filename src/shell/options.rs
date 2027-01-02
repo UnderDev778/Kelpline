@@ -86,7 +86,7 @@ impl Section {
 
 /// Every setting that can be looked for: what it is called on its page, other words for
 /// it, and where it is.
-const FINDER: [(&str, &str, Section); 66] = [
+const FINDER: [(&str, &str, Section); 71] = [
     (
         "Built differently",
         "theme skin record tape stars",
@@ -184,6 +184,11 @@ const FINDER: [(&str, &str, Section); 66] = [
         "loudness normalisation normalization",
         Section::Sound,
     ),
+    (
+        "Your files as loud as each other",
+        "replaygain loudness normalise level even",
+        Section::Sound,
+    ),
     ("Volume step", "wheel keys", Section::Sound),
     ("Output", "device headphones speakers", Section::Sound),
     ("Use the output alone", "exclusive mixer", Section::Sound),
@@ -223,7 +228,23 @@ const FINDER: [(&str, &str, Section); 66] = [
     ("Mini player", "small window on top", Section::App),
     ("Welcome", "first steps again", Section::App),
     ("Keyboard shortcuts", "keys", Section::Keys),
+    (
+        "Save everything",
+        "backup export import restore move phone",
+        Section::App,
+    ),
+    (
+        "One file with all that is yours",
+        "backup export import restore bring back",
+        Section::App,
+    ),
     ("Version", "about uninstall remove", Section::About),
+    (
+        "Look for new versions",
+        "update upgrade download newer",
+        Section::About,
+    ),
+    ("Newest version", "update upgrade look now", Section::About),
     ("Terms and privacy", "data", Section::About),
 ];
 
@@ -677,6 +698,18 @@ impl Shell {
                         t,
                     )))
                     .child(setting(
+                        "Your files as loud as each other",
+                        "Many music files say how loud they are. Those that are louder than usual are turned down.",
+                        self.switch(
+                            "even",
+                            self.settings.habits.even,
+                            |s, v| s.habits.even = v,
+                            t,
+                            cx,
+                        ),
+                        t,
+                    ))
+                    .child(setting(
                         "Volume step",
                         "For each key press or turn of the wheel.",
                         self.slider_row(&STEP, t, cx),
@@ -955,11 +988,13 @@ impl Shell {
                         ),
                         t,
                     )),
+            self.keepsake_group(t, cx),
         ]
     }
 
     fn about_options(&self, t: Theme, cx: &Context<Self>) -> Vec<Div> {
-        vec![
+        let updates = self.renew_options(t, cx);
+        let rest = vec![
             group("Kelpline", t)
                 .child(
                     div()
@@ -997,7 +1032,8 @@ impl Shell {
                 .pb(px(12.0)),
             ),
             group("Terms and privacy", t).child(self.terms(t, cx).mt(px(0.0)).pb(px(12.0))),
-        ]
+        ];
+        updates.into_iter().chain(rest).collect()
     }
 
     /// What is known about the user's plan, in a word and in a sentence. Spotify
@@ -1389,7 +1425,13 @@ mod tests {
         let (before, after) = own.split_once("const FINDER").unwrap();
         let (_, after) = after.split_once("\n];").unwrap();
         let (after, _) = after.split_once("mod tests").unwrap();
-        let others = [include_str!("looks.rs"), include_str!("quality.rs")].concat();
+        let others = [
+            include_str!("looks.rs"),
+            include_str!("quality.rs"),
+            include_str!("renew.rs"),
+            include_str!("keepsake.rs"),
+        ];
+        let others = others.concat();
         let pages = [&others, before, after].concat();
         for (name, ..) in FINDER {
             assert!(pages.contains(&format!("\"{name}")), "{name}");

@@ -276,6 +276,18 @@ impl Shell {
         }
     }
 
+    /// Equalizer APO may be installed while Kelpline is open. Nobody should have to start
+    /// Kelpline again for that, or find a button.
+    pub(super) fn notice_booster(&mut self, cx: &mut Context<Self>) {
+        if self.booster.is_none() {
+            self.look_for_booster();
+            if self.booster.is_some() {
+                self.shape_sound(cx);
+                cx.notify();
+            }
+        }
+    }
+
     /// Puts the boost and equaliser in place while music plays, and takes them
     /// away when it doesn't, because they change every program's sound.
     pub(super) fn shape_sound(&mut self, cx: &mut Context<Self>) {

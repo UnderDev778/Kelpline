@@ -79,6 +79,64 @@ fn mark(text: &str) -> String {
     format!("{mark:016x}")
 }
 
+/// The tags of a file as they are now, without its cover.
+fn tags_of(path: &Path) -> Option<lofty::file::TaggedFile> {
+    let options = ParseOptions::new()
+        .read_cover_art(false)
+        .read_properties(false);
+    Probe::open(path).ok()?.options(options).read().ok()
+}
+
+/// How much quieter this file has to be so that it is as loud as others, from 0 to 1. Most
+/// programs that rip or sell music write that into its tags. Songs are only turned down, as
+/// turning them up could distort them.
+pub fn level_of(path: &Path) -> f32 {
+    let file = tags_of(path);
+    let tags = file.iter().flat_map(|file| file.tags());
+    let told = tags
+        .filter_map(|tag| tag.get_string(lofty::tag::ItemKey::ReplayGainTrackGain))
+        .next();
+    told.and_then(gain_in)
+        .map_or(1.0, |gain| 10f32.powf(gain / 20.0).clamp(0.1, 1.0))
+}
+
+/// The decibels in a text such as `-7.25 dB`.
+fn gain_in(text: &str) -> Option<f32> {
+    let number = text
+        .trim()
+        .trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    number
+        .trim()
+        .parse()
+        .ok()
+        .filter(|gain: &f32| gain.is_finite())
+}
+
+/// The words of a song that lie beside its file, with the ending `.lrc`, or are in its tags.
+pub fn words_of(path: &Path) -> Option<String> {
+    const MOST: u64 = 1024 * 1024;
+    let beside = path.with_extension("lrc");
+    if fs::metadata(&beside).is_ok_and(|file| file.len() <= MOST) {
+        let bytes = fs::read(beside).ok()?;
+        // Some are written by old programs that know no other letters.
+        let text = String::from_utf8(bytes)
+            .unwrap_or_else(|e| e.into_bytes().iter().map(|b| char::from(*b)).collect());
+        return Some(text.trim_start_matches('\u{feff}').to_owned());
+    }
+    let file = tags_of(path)?;
+    let keys = [
+        lofty::tag::ItemKey::Lyrics,
+        lofty::tag::ItemKey::UnsyncLyrics,
+    ];
+    let mut found = file
+        .tags()
+        .iter()
+        .flat_map(|tag| keys.into_iter().filter_map(|key| tag.get_string(key)));
+    found
+        .find(|text| !text.trim().is_empty())
+        .map(str::to_owned)
+}
+
 pub fn is_song(uri: &str) -> bool {
     uri.starts_with(SONG)
 }
@@ -423,6 +481,35 @@ pub(crate) mod tests {
             disc: 1,
             number,
         }
+    }
+
+    #[test]
+    fn a_file_says_how_loud_it_is() {
+        for (text, gain) in [
+            ("-7.25 dB", Some(-7.25)),
+            ("+3 dB", Some(3.0)),
+            ("-6.02", Some(-6.02)),
+            ("loud", None),
+            ("", None),
+        ] {
+            assert_eq!(gain_in(text), gain, "{text}");
+        }
+        // Without any tags it stays as it is.
+        assert_eq!(level_of(Path::new("nothing.mp3")), 1.0);
+    }
+
+    #[test]
+    fn words_beside_a_file_are_found() {
+        let folder = std::env::temp_dir().join(format!("kelp-words-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let song = folder.join("One. Two.mp3");
+        assert_eq!(words_of(&song), None);
+        fs::write(folder.join("One. Two.lrc"), "\u{feff}[00:01.00]Hello").unwrap();
+        assert_eq!(words_of(&song).as_deref(), Some("[00:01.00]Hello"));
+        // An old file with other letters.
+        fs::write(folder.join("One. Two.lrc"), b"[00:01.00]Caf\xe9").unwrap();
+        assert_eq!(words_of(&song).as_deref(), Some("[00:01.00]Café"));
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

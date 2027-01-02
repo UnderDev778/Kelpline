@@ -218,11 +218,11 @@ impl Shell {
         let (name, about) = match errand {
             Some(Errand::MakeApp) if lossless => (
                 "The first step to lossless",
-                "Spotify wants an entry of your own for this, which needs Premium. Kelpline fills it in: read Spotify's terms, tick them and press Save. If you have an entry already, open it in Spotify's list instead.",
+                "Sign in, and Kelpline does the rest. The first time, Spotify also wants you to read its terms, tick them and press Save. On your next device you only sign in. This needs Premium.",
             ),
             Some(Errand::MakeApp) => (
                 "Bring your playlists here",
-                "Spotify wants an entry of your own for this, which needs Premium. Kelpline fills it in: read Spotify's terms, tick them and press Save. If you have an entry already, open it in Spotify's list instead.",
+                "Sign in, and Kelpline does the rest. The first time, Spotify also wants you to read its terms, tick them and press Save. On your next device you only sign in. This needs Premium.",
             ),
             Some(Errand::Agree(_)) => (
                 "One last press",

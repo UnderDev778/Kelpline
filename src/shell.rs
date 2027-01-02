@@ -9,6 +9,7 @@ mod collection;
 mod files;
 mod glide;
 mod home;
+mod keepsake;
 mod looks;
 mod lyrics;
 mod menu;
@@ -17,6 +18,7 @@ mod options;
 mod playback;
 mod quality;
 mod queue;
+mod renew;
 mod scene;
 mod scroll;
 mod search;
@@ -85,6 +87,7 @@ use lyrics::Verses;
 use menu::Menu;
 use options::Section;
 use playback::{Sleep, voice_of};
+use renew::Renewal;
 use scene::Turns;
 use scroll::Scroll;
 use search::Search;
@@ -287,6 +290,8 @@ pub struct Shell {
 
     panes: Panes,
     home: Home,
+    /// The newer version of Kelpline, if there is one.
+    renewal: Renewal,
     menu: Option<Menu>,
     mini: Option<AnyWindowHandle>,
     section: Section,
@@ -450,6 +455,7 @@ impl Shell {
             painted: None,
             panes: Panes::new(cx),
             home: Home::default(),
+            renewal: Renewal::default(),
             menu: None,
             mini: None,
             section: Section::default(),
@@ -491,6 +497,7 @@ impl Shell {
         if shell.is_new() {
             shell.welcome(cx);
         }
+        shell.look_by_itself(cx);
         shell.look_for_booster();
         // Undoes a boost that a crash may have left behind.
         shell.shape_sound(cx);
@@ -556,6 +563,7 @@ impl Shell {
             self.remeasure();
         }
         self.adopt_voice(cx);
+        self.files.even(self.settings.habits.even);
         self.shape_sound(cx);
         self.save_soon(cx);
         cx.notify();
@@ -751,8 +759,16 @@ impl Shell {
                     }
                     _ => exe,
                 };
+                // One that an earlier Kelpline has left behind is joined, and ends with this one.
+                if own::is_own(&exe) {
+                    kelp_windows::tied::take_over(&exe);
+                }
                 let opened = Player::open(&exe, &data_dir, &voice, PLAYER_START_TIMEOUT, cancel);
                 let result = opened.and_then(|player| {
+                    // It would play on if Kelpline was ended from outside.
+                    if let Some(process) = player.process() {
+                        kelp_windows::tied::tie(process);
+                    }
                     let _ = outbox.send_blocking(FromPlayer::Ready);
                     player.run(inbox, |event| {
                         outbox.send_blocking(FromPlayer::Event(event)).is_ok()
